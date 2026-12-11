@@ -74,6 +74,15 @@ class Item:
     def hasSpecialMagicDefense(self):
         return self.defenseExtra in ["REFLECT_MAGIC", "FLICK_MAGIC", "BLOCK_MAGIC"]
 
+    def canReflect(self, attackType: str) -> bool:
+        return self.defenseExtra == "REFLECT_ANY" or self.defenseExtra == f"REFLECT_{attackType}"
+
+    def canFlick(self, attackType: str) -> bool:
+        return self.defenseExtra == f"FLICK_{attackType}"
+
+    def canBlock(self, attackType: str) -> bool:
+        return self.defenseExtra == f"BLOCK_{attackType}"
+
     def canBeAffectedByIllusion(self) -> bool:
         if self.type in ["TRADE", "MAGIC"]:
             return False

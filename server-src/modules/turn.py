@@ -544,6 +544,8 @@ class TurnHandler:
 
         atkData = self.currentAttack.clone()
         assert player == atkData.defender
+        if "GLORY" in player.harms:
+            assert len(pieceList) <= 1, "Player with GLORY used more than one defense card"
 
         print("New Defender Command!")
         print("Used:", str(pieceList))
@@ -559,14 +561,35 @@ class TurnHandler:
 
         defenseAttr: Optional[str] = None
 
+        attackPiece = atkData.pieceList[0].item
+        isAttack = attackPiece.attackKind == "ATK" or (
+            attackPiece.attackKind == "MYSTERY"
+            and atkData.decidedMystery in {"URANUS", "PLUTO"}
+        )
+        attackType = attackPiece.type
+
         for idx, piece in enumerate(pieceList):
             item = piece.item
             isMagicFree = idx in magicFreeIndices
             waivesPreviousMPCost = idx - 1 in magicFreeIndices
-
             # After a redirect, only spend the paired MAGIC_FREE card.
             if (blocked or reflected or flicked) and not waivesPreviousMPCost:
                 break
+
+            if not waivesPreviousMPCost:
+                if item.id == 195:  # REMOVE_ATTRIBUTE
+                    assert isAttack, "REMOVE_ATTRIBUTE used against non-ATK"
+                    assert atkData.attribute is not None, "REMOVE_ATTRIBUTE used against attack with no attribute"
+                elif not (
+                    item.canReflect(attackType)
+                    or item.canFlick(attackType)
+                    or item.canBlock(attackType)
+                ):
+                    assert item.defenseKind in ["DFS", "COUNTER"], "Invalid defense used!"
+                    assert isAttack, "DFS or COUNTER defense used against non-ATK"
+                    assert Item.checkDefense(atkData.attribute, item.attribute), (
+                        f"Invalid defense attribute! (Attack Attr: {atkData.attribute}, Def Attr: {item.attribute})"
+                    )
 
             if piece.isAbility:
                 player.useMagic(item.id, isMagicFree)
@@ -576,32 +599,27 @@ class TurnHandler:
 
             if waivesPreviousMPCost:
                 continue
-
             if item.id == 195:  # REMOVE_ATTRIBUTE
-                assert atkData.attribute is not None
                 atkData.attribute = ""
                 self.currentAttack.attribute = ""
+                continue
 
             if defenseAttr is None or defenseAttr == "LIGHT":
                 defenseAttr = item.attribute
             elif defenseAttr != item.attribute and item.attribute != "LIGHT":
                 defenseAttr = ""
 
-            if (item.defenseExtra == "REFLECT_WEAPON" and atkData.pieceList[0].item.type == "WEAPON") or\
-               (item.defenseExtra == "REFLECT_MAGIC" and atkData.pieceList[0].item.type == "MAGIC") or\
-                item.defenseExtra == "REFLECT_ANY":
+            if item.canReflect(attackType):
                 reflected = True
                 print("Current Attack Reflected!")
                 self.currentAttack.attacker, self.currentAttack.defender = self.currentAttack.defender, self.currentAttack.attacker
                 atkData = self.currentAttack.clone()
-            elif (item.defenseExtra == "FLICK_WEAPON" and atkData.pieceList[0].item.type == "WEAPON") or\
-                 (item.defenseExtra == "FLICK_MAGIC" and atkData.pieceList[0].item.type == "MAGIC"):
+            elif item.canFlick(attackType):
                 flicked = True
                 print("Current Attack Flicked!")
                 self.currentAttack.attacker, self.currentAttack.defender = self.currentAttack.defender, self.room.getRandomAlive()
                 atkData = self.currentAttack.clone()
-            elif (item.defenseExtra == "BLOCK_WEAPON" and atkData.pieceList[0].item.type == "WEAPON") or\
-                 (item.defenseExtra == "BLOCK_MAGIC" and atkData.pieceList[0].item.type == "MAGIC"):
+            elif item.canBlock(attackType):
                 blocked = True
                 print("Current Attack Blocked!")
             elif item.defenseKind == "DFS":
