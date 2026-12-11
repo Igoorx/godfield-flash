@@ -124,11 +124,11 @@ class AIProcessor:
                 damage += item.getAtk()
         return damage
 
-    def getDefensePieces(self, forAttribute: str) -> list[CommandPiece]:
+    def getDefensePieces(self, forAttribute: str, redirectType: Optional[str]) -> list[CommandPiece]:
         pieces: list[CommandPiece] = []
         for piece in self.player.pieces:
             item = piece.getItemOrIllusion()
-            if item.defenseKind != "DFS":
+            if item.defenseKind != "DFS" or item.getRedirectEffect(redirectType):
                 continue
             if item.type == "MAGIC" and self.player.mp < item.subValue:
                 continue
@@ -137,7 +137,7 @@ class AIProcessor:
             pieces.append(piece)
         for id in self.player.magics:
             item = self.server.itemManager.getItem(id)
-            if item.defenseKind != "DFS":
+            if item.defenseKind != "DFS" or item.getRedirectEffect(redirectType):
                 continue
             if self.player.mp < item.subValue:
                 continue
@@ -146,12 +146,14 @@ class AIProcessor:
             pieces.append(CommandPiece(item, True))
         return sorted(pieces, key = lambda x: x.getItemOrIllusion().getDef())
 
-    def getCounterRings(self, forAttribute: str) -> list[CommandPiece]:
+    def getCounterRings(self, forAttribute: str, redirectType: Optional[str]) -> list[CommandPiece]:
         items: list[CommandPiece] = []
         harms: list[str] = []
         for piece in self.player.pieces:
             item = piece.getItemOrIllusion()
             if item.defenseKind != "COUNTER" or (item.isAtkHarm() and item.attackExtra in harms):
+                continue
+            if item.getRedirectEffect(redirectType):
                 continue
             if not Item.checkDefense(forAttribute, item.attribute):
                 continue
@@ -160,36 +162,21 @@ class AIProcessor:
             items.append(piece)
         return items
 
-    def getCounterPieces(self, forAttribute: Optional[str], isCounterAttack: bool, isMagicAttack: bool, isWeaponAttack: bool) -> list[CommandPiece]:
+    def getRedirectPieces(self, redirectType: Optional[str]) -> list[CommandPiece]:
+        # TODO: Consider adjacent MAGIC_FREE support before ruling out unaffordable miracles.
         items: list[CommandPiece] = []
         for piece in self.player.pieces:
             item = piece.getItemOrIllusion()
             if item.type == "MAGIC" and self.player.mp < item.subValue:
                 continue
-            if item.defenseExtra == "REFLECT_ANY":
+            if item.getRedirectEffect(redirectType):
                 items.append(piece)
-            if (not item.hasSpecialMagicDefense() or not isMagicAttack) and \
-                (not item.hasSpecialWeaponDefense() or not isWeaponAttack):
-                continue
-            if forAttribute is None or forAttribute == "DARK" or isCounterAttack:
-                continue
-            elif "WEAPON" in item.defenseExtra and not Item.checkDefense(forAttribute, item.attribute):
-                continue
-            items.append(piece)
         for id in self.player.magics:
             item = self.server.itemManager.getItem(id)
             if self.player.mp < item.subValue:
                 continue
-            if item.defenseExtra == "REFLECT_ANY":
+            if item.getRedirectEffect(redirectType):
                 items.append(CommandPiece(item, True))
-            if (not item.hasSpecialMagicDefense() or not isMagicAttack) and \
-                (not item.hasSpecialWeaponDefense() or not isWeaponAttack):
-                continue
-            if forAttribute is None or forAttribute == "DARK" or isCounterAttack:
-                continue
-            elif "WEAPON" in item.defenseExtra and not Item.checkDefense(forAttribute, item.attribute):
-                continue
-            items.append(CommandPiece(item, True))
         return items
 
     def checkIsItemBadToSell(self, item: Item) -> bool:
@@ -687,63 +674,58 @@ class AIProcessor:
         return pieceList
 
     def buildDefense(self) -> list[CommandPiece]:
-        assert(self.room.turn.currentAttack is not None)
+        atkData = self.room.turn.currentAttack
+        assert atkData is not None
 
         # TODO: Build weighted list with all defense possibilities
         # TODO: Better MP Handling
 
         ret: list[CommandPiece] = []
 
-        attacker = self.room.turn.currentAttack.attacker
-        damage = self.room.turn.currentAttack.damage
-        attr = self.room.turn.currentAttack.attribute
+        attacker = atkData.attacker
+        damage = atkData.damage
+        attr = atkData.attribute
         print("Damage:", damage, "| Attr:", attr, "| Attacker:", attacker)
 
         if damage <= 0:
-            # TODO: Try to reflect, flick or block
+            # TODO: Consider redirects against harmful non-damaging miracles.
             return ret
 
-        isCounterAttack = self.room.turn.currentAttack.pieceList[0].item.defenseKind == "COUNTER"
-        isMagicAttack = self.room.turn.currentAttack.pieceList[0].item.type == "MAGIC"
-        isWeaponAttack = self.room.turn.currentAttack.pieceList[0].item.type == "WEAPON"
-        print("Counter:", isCounterAttack, "| Magic:", isMagicAttack, "| Weapon:", isWeaponAttack)
+        # Redirect counter-attacks, but don't spend shields or counter-rings on them.
+        canUseOrdinary = atkData.isResolvedAsAtk() and atkData.pieceList[0].item.defenseKind != "COUNTER"
+        redirectType = atkData.getRedirectCategory(attr)
+        protectors = self.getDefensePieces(attr, redirectType) if canUseOrdinary and attr is not None else []
+        redirects = self.getRedirectPieces(redirectType)
+        lastResortRedirect: Optional[CommandPiece] = None
 
-        protectors = self.getDefensePieces(attr) if attr is not None else []
-        counters = self.getCounterPieces(attr, isCounterAttack, isMagicAttack, isWeaponAttack)
-        lastResortCounter: Optional[CommandPiece] = None
-
-        attrRemoved = False
-        if "GLORY" not in self.player.harms and attr and (removeAttributePiece := self.player.getOwnedPieceById(195)) is not None and not protectors and not counters:
-            protectors_ne = self.getDefensePieces("")
-            counters_ne = self.getCounterPieces("", isCounterAttack, isMagicAttack, isWeaponAttack)
-            if protectors_ne or counters_ne:
-                # We can use NE protectors or counters, so lets erase the attribute with the wings.
-                protectors = protectors_ne
-                counters = counters_ne
+        # TODO: Evaluate REMOVE_ATTRIBUTE even when a compatible shield won't prevent lethal damage.
+        if "GLORY" not in self.player.harms and atkData.isResolvedAsAtk() and attr and (removeAttributePiece := self.player.getOwnedPieceById(195)) is not None and not protectors and not redirects:
+            neutralRedirectType = atkData.getRedirectCategory("")
+            neutralProtectors = self.getDefensePieces("", neutralRedirectType) if canUseOrdinary else []
+            neutralRedirects = self.getRedirectPieces(neutralRedirectType)
+            if neutralProtectors or neutralRedirects:
+                protectors = neutralProtectors
+                redirects = neutralRedirects
+                redirectType = neutralRedirectType
                 attr = ""
-                attrRemoved = True
                 ret.append(removeAttributePiece)
 
-        if counters:
-            # Early counter, we only return here if countering is clearly a good choice.
-            for counter in counters:
-                isWorthForDamage = damage >= counter.item.getAtk() if counter.item.getAtk() else 10
-                if isWorthForDamage or self.player.hp <= 15 or self.player.hp <= damage or attr == "DARK" or any(piece.item.isAtkHarm() for piece in self.room.turn.currentAttack.pieceList):
-                    if lastResortCounter is None or "FLICK" in lastResortCounter.item.defenseExtra:
-                        lastResortCounter = counter
-                if "FLICK" in counter.item.defenseExtra:
-                    continue
-                attackerCanDie = self.room.turn.currentAttack.attacker.hp <= damage and "REFLECT" in counter.item.defenseExtra
-                if damage >= 15 or attackerCanDie or any(piece.item.isAtkHarm() for piece in self.room.turn.currentAttack.pieceList):
-                    ret.append(counter)
-                    return ret
-
-        if isCounterAttack:
-            # This is a counter-attack so we can't use defense items
-            return ret
+        # Use a solo defense early if it is clearly worth it, otherwise keep a fallback.
+        hasAtkHarm = any(piece.item.isAtkHarm() for piece in atkData.pieceList)
+        for redirect in redirects:
+            redirectAtk = redirect.item.getAtk()
+            if not redirectAtk or damage >= redirectAtk or self.player.hp <= 15 or self.player.hp <= damage or attr == "DARK" or hasAtkHarm:
+                if lastResortRedirect is None or "FLICK" in lastResortRedirect.item.defenseExtra:
+                    lastResortRedirect = redirect
+            if "FLICK" in redirect.item.defenseExtra:
+                continue
+            attackerCanDie = attacker.hp <= damage and "REFLECT" in redirect.item.defenseExtra
+            if damage >= 15 or attackerCanDie or hasAtkHarm:
+                ret.append(redirect)
+                return ret
 
         defPiece: list[CommandPiece] = []
-        if attr is not None:
+        if canUseOrdinary and attr is not None:
             for piece in protectors:
                 item = piece.getItemOrIllusion()
                 if attr != "DARK" and item.getDef() > 5:
@@ -761,8 +743,8 @@ class AIProcessor:
             if attr == "DARK" and damage > 0:
                 damage = 999
             
-            if damage > 0 and (lastResortCounter is None or self.player.hp > damage):
-                rings = self.getCounterRings(attr)
+            if damage > 0 and (lastResortRedirect is None or self.player.hp > damage):
+                rings = self.getCounterRings(attr, redirectType)
                 if self.player.hp <= damage:
                     # We will die, so let's try to maximize counter efficiency
                     defPiece = rings if len(rings) > 0 else defPiece
@@ -786,21 +768,11 @@ class AIProcessor:
                             if ringValue >= minValue or condition(piece, ringValue):
                                 defPiece.append(piece)
 
-        ret += defPiece
+        if lastResortRedirect is not None and (not defPiece or self.player.hp <= damage):
+            ret.append(lastResortRedirect)
+            return ret
 
-        if lastResortCounter is not None:
-            if len(ret) == (1 if attrRemoved else 0):
-                # We have no defense items so let's try to counter if possible.
-                ret.append(lastResortCounter)
-                return ret
-            elif self.player.hp <= damage:
-                # We have defense items but we will end up dying anyway...
-                for piece in protectors:
-                    if piece in ret:
-                        ret.remove(piece)
-                ret.append(lastResortCounter)
-                assert len(ret) == (2 if attrRemoved else 1)
-                return ret
+        ret += defPiece
 
         if len(ret) == 1 and attr != "DARK" and ret[0].item.id == 195:
             ret = []

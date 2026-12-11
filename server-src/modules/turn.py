@@ -538,6 +538,57 @@ class TurnHandler:
         newAttack.decidedExchange = decidedExchange
         self.queueAttack(newAttack)
 
+    def validateDefense(self, player: Player, atkData: AttackData, pieceList: list[CommandPiece], magicFreeIndices: set[int]) -> tuple[Optional[str], list[CommandPiece]]:
+        redirect: Optional[str] = None
+        defenseAttr: Optional[str] = None
+        ordinaryDefenses: list[CommandPiece] = []
+
+        remainingMP = player.mp
+        isAttack = atkData.isResolvedAsAtk()
+
+        for idx, piece in enumerate(pieceList):
+            item = piece.item
+
+            if piece.isAbility:
+                assert player.hasMagic(item.id), "Defender does not know this miracle"
+            else:
+                assert player.hasOwnedPiece(piece), "Defender does not own this card"
+            if (piece.isAbility or item.type == "MAGIC") and idx not in magicFreeIndices:
+                remainingMP -= item.subValue
+                assert remainingMP >= 0, "Not enough MP for defense"
+
+            if idx - 1 in magicFreeIndices:
+                continue
+            if item.id == 195:  # REMOVE_ATTRIBUTE
+                assert isAttack, "REMOVE_ATTRIBUTE used against non-ATK"
+                assert atkData.attribute is not None, "REMOVE_ATTRIBUTE used against attack with no attribute"
+                atkData.attribute = ""
+                continue
+
+            cardRedirect = item.getRedirectEffect(atkData.getRedirectCategory(atkData.attribute))
+            if cardRedirect is not None:
+                assert redirect is None and not ordinaryDefenses, "Redirect used with another defense"
+                redirect = cardRedirect
+                continue
+
+            assert redirect is None, "Defense used after a redirect"
+            assert item.defenseKind in ["DFS", "COUNTER"], "Invalid defense used!"
+            assert isAttack, "DFS or COUNTER defense used against non-ATK"
+            assert Item.checkDefense(atkData.attribute, item.attribute), (
+                f"Invalid defense attribute! (Attack Attr: {atkData.attribute}, Def Attr: {item.attribute})"
+            )
+
+            ordinaryDefenses.append(piece)
+            if defenseAttr is None or defenseAttr == "LIGHT":
+                defenseAttr = item.attribute
+            elif defenseAttr != item.attribute and item.attribute != "LIGHT":
+                defenseAttr = ""
+
+        if redirect is None and pieceList:
+            assert Item.checkDefense(atkData.attribute, defenseAttr), f"Invalid defense used! (Attack Attr: {atkData.attribute}, Def Attr: {defenseAttr})"
+
+        return redirect, ordinaryDefenses
+
     # TODO: Maybe divide defense handing in different classes, like CommandChain, DefenseCommand, Attribute and etc...
     def defenderCommand(self, player: Player, pieceList: list[CommandPiece]) -> bool:
         assert self.currentAttack is not None
@@ -555,88 +606,39 @@ class TurnHandler:
 
         magicFreeIndices = self.getMagicFreeIndices(pieceList)
 
-        blocked = False
-        reflected = False
-        flicked = False
-
-        defenseAttr: Optional[str] = None
-
-        attackPiece = atkData.pieceList[0].item
-        isAttack = attackPiece.attackKind == "ATK" or (
-            attackPiece.attackKind == "MYSTERY"
-            and atkData.decidedMystery in {"URANUS", "PLUTO"}
-        )
-        attackType = attackPiece.type
+        redirect, ordinaryDefenses = self.validateDefense(player, atkData, pieceList, magicFreeIndices)
 
         for idx, piece in enumerate(pieceList):
-            item = piece.item
-            isMagicFree = idx in magicFreeIndices
-            waivesPreviousMPCost = idx - 1 in magicFreeIndices
-            # After a redirect, only spend the paired MAGIC_FREE card.
-            if (blocked or reflected or flicked) and not waivesPreviousMPCost:
-                break
-
-            if not waivesPreviousMPCost:
-                if item.id == 195:  # REMOVE_ATTRIBUTE
-                    assert isAttack, "REMOVE_ATTRIBUTE used against non-ATK"
-                    assert atkData.attribute is not None, "REMOVE_ATTRIBUTE used against attack with no attribute"
-                elif not (
-                    item.canReflect(attackType)
-                    or item.canFlick(attackType)
-                    or item.canBlock(attackType)
-                ):
-                    assert item.defenseKind in ["DFS", "COUNTER"], "Invalid defense used!"
-                    assert isAttack, "DFS or COUNTER defense used against non-ATK"
-                    assert Item.checkDefense(atkData.attribute, item.attribute), (
-                        f"Invalid defense attribute! (Attack Attr: {atkData.attribute}, Def Attr: {item.attribute})"
-                    )
-
             if piece.isAbility:
-                player.useMagic(item.id, isMagicFree)
+                player.useMagic(piece.item.id, idx in magicFreeIndices)
             else:
-                player.usePiece(piece, isMagicFree)
+                player.usePiece(piece, idx in magicFreeIndices)
             player.deal += 1
 
-            if waivesPreviousMPCost:
-                continue
-            if item.id == 195:  # REMOVE_ATTRIBUTE
-                atkData.attribute = ""
-                self.currentAttack.attribute = ""
-                continue
-
-            if defenseAttr is None or defenseAttr == "LIGHT":
-                defenseAttr = item.attribute
-            elif defenseAttr != item.attribute and item.attribute != "LIGHT":
-                defenseAttr = ""
-
-            if item.canReflect(attackType):
-                reflected = True
-                print("Current Attack Reflected!")
-                self.currentAttack.attacker, self.currentAttack.defender = self.currentAttack.defender, self.currentAttack.attacker
-                atkData = self.currentAttack.clone()
-            elif item.canFlick(attackType):
-                flicked = True
-                print("Current Attack Flicked!")
-                self.currentAttack.attacker, self.currentAttack.defender = self.currentAttack.defender, self.room.getRandomAlive()
-                atkData = self.currentAttack.clone()
-            elif item.canBlock(attackType):
-                blocked = True
-                print("Current Attack Blocked!")
-            elif item.defenseKind == "DFS":
-                if item.isDefHarm():
-                    atkData.defender.addHarm(item.defenseExtra)
-
-                defense = item.getDef()
-                atkData.damage = max(0, atkData.damage - defense)
+        self.currentAttack.attribute = atkData.attribute
+        if redirect == "REFLECT":
+            print("Current Attack Reflected!")
+            atkData.attacker, atkData.defender = atkData.defender, atkData.attacker
+        elif redirect == "FLICK":
+            print("Current Attack Flicked!")
+            atkData.attacker, atkData.defender = atkData.defender, self.room.getRandomAlive()
+        elif redirect == "BLOCK":
+            print("Current Attack Blocked!")
+        if redirect in ("REFLECT", "FLICK"):
+            self.currentAttack.attacker = atkData.attacker
+            self.currentAttack.defender = atkData.defender
 
         chain = False
-        if not reflected and not flicked and not blocked:
-            # Check if that attack could really be defended
-            if len(pieceList) > 0:
-                assert Item.checkDefense(atkData.attribute, defenseAttr), f"Invalid defense used! (Attack Attr: {atkData.attribute}, Def Attr: {defenseAttr})"
+        if redirect is None:
+            for piece in ordinaryDefenses:
+                item = piece.item
+                if item.defenseKind == "DFS":
+                    if item.isDefHarm():
+                        atkData.defender.addHarm(item.defenseExtra)
+                    atkData.damage = max(0, atkData.damage - item.getDef())
 
             if atkData.damage > 0:
-                for piece in pieceList:
+                for piece in ordinaryDefenses:
                     item = piece.item
                     if item.defenseKind != "COUNTER":
                         continue
@@ -665,15 +667,15 @@ class TurnHandler:
             if player in [atkData.defender, atkData.attacker]:
                 continue
             if player.aiProcessor is not None:
-                player.aiProcessor.notifyAttack(atkData, pieceList, reflected or blocked or flicked)
+                player.aiProcessor.notifyAttack(atkData, pieceList, redirect is not None)
 
-        if not reflected and atkData.decidedPiece is not None:
+        if redirect != "REFLECT" and atkData.decidedPiece is not None:
             atkData.decidedPiece.writeXML(builder.commandChain.piece)
         elif not chain:
             for piece in pieceList:
                 piece.writeXML(builder.piece)
 
-        if reflected or flicked:
+        if redirect in ("REFLECT", "FLICK"):
             builder.target.name(str(atkData.defender.name))
 
         if atkData.decidedValue is not None:
@@ -681,14 +683,8 @@ class TurnHandler:
 
         self.room.broadXml(builder)
 
-        if reflected or blocked or flicked:
-            # Check if that attack could really be defended
-            if pieceList[0].item.defenseExtra != "REFLECT_ANY" and atkData.pieceList[0].item.type != "MAGIC":
-                assert atkData.attribute != "DARK"
-                assert atkData.pieceList[0].item.defenseKind != "COUNTER"
-                assert Item.checkDefense(atkData.attribute, defenseAttr), f"Invalid defense used! (Attack Attr: {atkData.attribute}, Def Attr: {defenseAttr})"
-
-            if blocked or atkData.defender.dead:
+        if redirect is not None:
+            if redirect == "BLOCK" or atkData.defender.dead:
                 return True
             elif atkData.attacker == atkData.defender:
                 self.inflictDamage(atkData)

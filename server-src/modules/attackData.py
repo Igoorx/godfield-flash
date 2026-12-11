@@ -83,6 +83,18 @@ class AttackData:
         clone.decidedAssistant = self.decidedAssistant
         return clone
 
+    def isResolvedAsAtk(self) -> bool:
+        kind = self.pieceList[0].item.attackKind
+        return kind == "ATK" or (kind == "MYSTERY" and self.decidedMystery in ("URANUS", "PLUTO"))
+
+    def getRedirectCategory(self, attribute: Optional[str]) -> Optional[str]:
+        attackType = self.pieceList[0].item.type
+        if attackType == "MAGIC":
+            return "MAGIC"
+        if attackType != "TRADE" and attribute == "" and self.isResolvedAsAtk():
+            return "WEAPON"
+        return None
+
     def isValidAttackItem(self, item: Item, isFirstPiece: bool, waivesPreviousMPCost: bool) -> bool:
         if isFirstPiece:
             if item.type == "PROTECTOR":

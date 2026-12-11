@@ -74,14 +74,25 @@ class Item:
     def hasSpecialMagicDefense(self):
         return self.defenseExtra in ["REFLECT_MAGIC", "FLICK_MAGIC", "BLOCK_MAGIC"]
 
-    def canReflect(self, attackType: str) -> bool:
-        return self.defenseExtra == "REFLECT_ANY" or self.defenseExtra == f"REFLECT_{attackType}"
+    def canReflect(self, redirectType: Optional[str]) -> bool:
+        return self.defenseExtra == "REFLECT_ANY" or (
+            redirectType is not None and self.defenseExtra == f"REFLECT_{redirectType}"
+        )
 
-    def canFlick(self, attackType: str) -> bool:
-        return self.defenseExtra == f"FLICK_{attackType}"
+    def canFlick(self, redirectType: Optional[str]) -> bool:
+        return redirectType is not None and self.defenseExtra == f"FLICK_{redirectType}"
 
-    def canBlock(self, attackType: str) -> bool:
-        return self.defenseExtra == f"BLOCK_{attackType}"
+    def canBlock(self, redirectType: Optional[str]) -> bool:
+        return redirectType is not None and self.defenseExtra == f"BLOCK_{redirectType}"
+
+    def getRedirectEffect(self, redirectType: Optional[str]) -> Optional[str]:
+        if self.canReflect(redirectType):
+            return "REFLECT"
+        if self.canFlick(redirectType):
+            return "FLICK"
+        if self.canBlock(redirectType):
+            return "BLOCK"
+        return None
 
     def canBeAffectedByIllusion(self) -> bool:
         if self.type in ["TRADE", "MAGIC"]:

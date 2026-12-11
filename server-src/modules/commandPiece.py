@@ -56,6 +56,7 @@ class CommandPiece:
             piece.assistantType(self.item.assistantType)
         if self.illusionItem is not None:
             piece.illusionItem(str(self.illusionItem.id))
+        # TODO: Investigate how to recover abilityIndex for learned miracles in attack and defense broadcasts.
         if self.abilityIndex != -1:
             piece.abilityIndex(str(self.abilityIndex))
         if self.costMP != 0:
