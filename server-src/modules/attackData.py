@@ -83,7 +83,7 @@ class AttackData:
         clone.decidedAssistant = self.decidedAssistant
         return clone
 
-    def isValidAttackItem(self, item: Item, isFirstPiece: bool, hasUsedMagic: bool) -> bool:
+    def isValidAttackItem(self, item: Item, isFirstPiece: bool, waivesPreviousMPCost: bool) -> bool:
         if isFirstPiece:
             if item.type == "PROTECTOR":
                 return False
@@ -92,7 +92,7 @@ class AttackData:
         if item.attackKind in ["DO_NOTHING", "DISCARD", "SELL", "EXCHANGE", "MYSTERY"]:
             return False
 
-        if hasUsedMagic and item.attackExtra == "MAGIC_FREE":
+        if waivesPreviousMPCost:
             return True
 
         firstPiece = self.pieceList[0]

@@ -244,17 +244,14 @@ class AIProcessor:
 
     def getAttackAttribute(self, pieces: list[CommandPiece]) -> Optional[str]:
         attribute = None
-        usedMagic = False
-        for piece in pieces:
+        for idx, piece in enumerate(pieces):
             item = piece.getItemOrIllusion()
-            if usedMagic and item.attackExtra == "MAGIC_FREE":
+            if idx > 0 and item.attackExtra == "MAGIC_FREE" and pieces[idx - 1].item.type == "MAGIC":
                 continue
             if attribute is None or attribute == "LIGHT" or item.attackExtra == "ADD_ATTRIBUTE":
                 attribute = item.attribute
             elif attribute != item.attribute and item.attribute != "LIGHT":
                 attribute = ""
-            if item.type == "MAGIC":
-                usedMagic = True
         return attribute
 
     def canBeInstantlyKilledBy(self, defender: Player, pieceOrPieces: CommandPiece | list[CommandPiece], overrideDamage: Optional[int] = None) -> bool:
@@ -270,10 +267,9 @@ class AIProcessor:
             damage = 0
             attribute = None
             harms = []
-            usedMagic = False
-            for piece in pieceOrPieces:
+            for idx, piece in enumerate(pieceOrPieces):
                 item = piece.getItemOrIllusion()
-                if usedMagic and item.attackExtra == "MAGIC_FREE":
+                if idx > 0 and item.attackExtra == "MAGIC_FREE" and pieceOrPieces[idx - 1].item.type == "MAGIC":
                     continue
                 damage += item.getAtk()
                 if item.attackExtra == "MAGICAL":
@@ -286,8 +282,6 @@ class AIProcessor:
                     attribute = ""
                 if item.isAtkHarm():
                     harms.append(item.attackExtra)
-                if item.type == "MAGIC":
-                    usedMagic = True
             assert damage == overrideDamage, f"Damage mismatch! {damage} != {overrideDamage} (Items: {repr(pieceOrPieces)})"
             if defender.disease == "HEAVEN" and any(harm in harms for harm in Item.ALL_DISEASES):
                 return True
@@ -543,6 +537,8 @@ class AIProcessor:
                                 doubleAtk = self.getPiecesByAE("DOUBLE_ATK")
                                 wideAtk = self.getPiecesByAE("WIDE_ATK")[1:]
                                 magicFree = self.getPiecesByAE("MAGIC_FREE")
+                                if piece in magicFree:
+                                    magicFree.remove(piece)
                                 mpCost = 0 if item.attackExtra != "MAGICAL" else 99
 
                                 # TODO: Try to make it wait to stack a better attack, like with increase_atk and others extras
@@ -561,11 +557,10 @@ class AIProcessor:
                                             # NOTE: This is a attempt to make the bot avoid wasting MP
                                             newPieces.remove(piece)
                                             continue
-                                        mpCost += item.subValue
-                                        if mpCost <= self.player.mp:
+                                        if mpCost + item.subValue <= self.player.mp:
+                                            mpCost += item.subValue
                                             continue
                                         if len(magicFree) == 0:
-                                            mpCost -= item.subValue
                                             newPieces.remove(piece)
                                             continue
                                         newPieces.insert(newPieces.index(piece) + 1, magicFree.pop())

@@ -90,6 +90,14 @@ class TurnHandler:
                 assert False, f"\"{player.name}\" tried to use a item he doesn't have!"
             pieceList[idx] = ownedPiece
 
+    def getMagicFreeIndices(self, pieceList: list[CommandPiece]) -> set[int]:
+        return {
+            idx - 1
+            for idx in range(1, len(pieceList))
+            if pieceList[idx].item.attackExtra == "MAGIC_FREE"
+            and pieceList[idx - 1].item.type == "MAGIC"
+        }
+
     def queueAttack(self, atkData: AttackData, forced = False):
         # TODO: Maybe divide attack handing in different classes, like CommandChain, AttackCommand, Attribute and etc...
         assert forced or len(atkData.pieceList) > 0
@@ -103,27 +111,21 @@ class TurnHandler:
             atkData.defender = getRandomAlive(atkData.attacker)
             print(f"Attack target changed to: {atkData.defender}")
 
-        magicFreeIdxList: list[int] = []
-        for idx, piece in enumerate(atkData.pieceList):
-            if idx > 0 and piece.item.attackExtra == "MAGIC_FREE":
-                assert idx - 1 not in magicFreeIdxList
-                magicFreeIdxList.append(idx - 1)
-                break
-
         massiveAttack = False
-        usedMagic = False
         magicalPiece: Optional[CommandPiece] = None
 
         if not forced:
             self.convertPiecesToOwnedPieces(atkData.attacker, atkData.pieceList)
             print(f"ownedPieceList={atkData.pieceList}")
 
+        magicFreeIndices = self.getMagicFreeIndices(atkData.pieceList)
+
         for idx, piece in enumerate(atkData.pieceList):
             item = piece.item
+            isMagicFree = idx in magicFreeIndices
+            waivesPreviousMPCost = idx - 1 in magicFreeIndices
             if not forced:
-                assert atkData.isValidAttackItem(item, idx == 0, usedMagic), f"Invalid attack used! (Item: {repr(item)})"
-
-            isMagicFree = idx in magicFreeIdxList
+                assert atkData.isValidAttackItem(item, idx == 0, waivesPreviousMPCost), f"Invalid attack used! (Item: {repr(item)})"
 
             if item.attackKind == "DO_NOTHING":
                 assert len(atkData.pieceList) == 1
@@ -142,13 +144,11 @@ class TurnHandler:
                     atkData.attacker.usePiece(piece, isMagicFree)
                 atkData.attacker.deal += 1
 
-            if item.type == "MAGIC":
-                usedMagic = True
-                if magicalPiece is not None and not isMagicFree:
-                    magicalPiece.costMP = atkData.attacker.mp
-                    atkData.damage = atkData.attacker.mp * 2
+            if item.type == "MAGIC" and magicalPiece is not None and not isMagicFree:
+                magicalPiece.costMP = atkData.attacker.mp
+                atkData.damage = atkData.attacker.mp * 2
 
-            if usedMagic and item.attackExtra == "MAGIC_FREE":
+            if waivesPreviousMPCost:
                 continue
 
             if item.attackKind == "EXCHANGE":
@@ -232,7 +232,7 @@ class TurnHandler:
                     self.room.forceNextAssistant = None
                 else:
                     atkData.decidedAssistant = random.choice(Assistant.VALID_TYPES)
-                break
+                continue
             elif item.attackKind == "INCREASE_OR_DECREASE_HP":
                 assert len(atkData.pieceList) == 1
                 atkData.decidedHP = 10 if random.randrange(0, 2) == 1 else -10
@@ -551,23 +551,22 @@ class TurnHandler:
         self.convertPiecesToOwnedPieces(player, pieceList)
         print("Used (Owned):", str(pieceList))
 
-        magicFreeIdxList: list[int] = []
-        for idx, piece in enumerate(pieceList):
-            if idx > 0 and piece.item.attackExtra == "MAGIC_FREE":
-                assert idx - 1 not in magicFreeIdxList
-                magicFreeIdxList.append(idx - 1)
-                break
+        magicFreeIndices = self.getMagicFreeIndices(pieceList)
 
         blocked = False
         reflected = False
         flicked = False
 
-        usedMagic = False
         defenseAttr: Optional[str] = None
 
         for idx, piece in enumerate(pieceList):
             item = piece.item
-            isMagicFree = idx in magicFreeIdxList
+            isMagicFree = idx in magicFreeIndices
+            waivesPreviousMPCost = idx - 1 in magicFreeIndices
+
+            # After a redirect, only spend the paired MAGIC_FREE card.
+            if (blocked or reflected or flicked) and not waivesPreviousMPCost:
+                break
 
             if piece.isAbility:
                 player.useMagic(item.id, isMagicFree)
@@ -575,16 +574,13 @@ class TurnHandler:
                 player.usePiece(piece, isMagicFree)
             player.deal += 1
 
-            if item.type == "MAGIC":
-                usedMagic = True
+            if waivesPreviousMPCost:
+                continue
 
             if item.id == 195:  # REMOVE_ATTRIBUTE
                 assert atkData.attribute is not None
                 atkData.attribute = ""
                 self.currentAttack.attribute = ""
-
-            if usedMagic and item.attackExtra == "MAGIC_FREE":
-                continue
 
             if defenseAttr is None or defenseAttr == "LIGHT":
                 defenseAttr = item.attribute
@@ -598,20 +594,17 @@ class TurnHandler:
                 print("Current Attack Reflected!")
                 self.currentAttack.attacker, self.currentAttack.defender = self.currentAttack.defender, self.currentAttack.attacker
                 atkData = self.currentAttack.clone()
-                break
             elif (item.defenseExtra == "FLICK_WEAPON" and atkData.pieceList[0].item.type == "WEAPON") or\
                  (item.defenseExtra == "FLICK_MAGIC" and atkData.pieceList[0].item.type == "MAGIC"):
                 flicked = True
                 print("Current Attack Flicked!")
                 self.currentAttack.attacker, self.currentAttack.defender = self.currentAttack.defender, self.room.getRandomAlive()
                 atkData = self.currentAttack.clone()
-                break
             elif (item.defenseExtra == "BLOCK_WEAPON" and atkData.pieceList[0].item.type == "WEAPON") or\
                  (item.defenseExtra == "BLOCK_MAGIC" and atkData.pieceList[0].item.type == "MAGIC"):
                 blocked = True
                 print("Current Attack Blocked!")
-                break
-            if item.defenseKind == "DFS":
+            elif item.defenseKind == "DFS":
                 if item.isDefHarm():
                     atkData.defender.addHarm(item.defenseExtra)
 
