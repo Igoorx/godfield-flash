@@ -214,7 +214,7 @@ class Player:
     def dealItem(self, id: int, isAction: bool = False) -> bool:
         assert id in self.server.itemManager
 
-        if len(self.pieces) >= 16:
+        if self.handFull():
             print(f"{self.name} deal failed because hand is full")
             return False
 
@@ -237,6 +237,9 @@ class Player:
             self.session.sendXml(builder)
 
         return True
+
+    def handFull(self) -> bool:
+        return len(self.pieces) >= 16
 
     def hasOwnedPiece(self, ownedPiece: CommandPiece) -> bool:
         return ownedPiece in self.pieces

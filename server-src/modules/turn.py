@@ -169,7 +169,8 @@ class TurnHandler:
             return
 
         if kind == "DO_NOTHING":
-            assert not any(item.type == "WEAPON" for item in player.getItems())
+            assert not player.handFull(), "Tried to pray with a full hand"
+            assert not any(item.type == "WEAPON" for item in player.getItems()), "Tried to pray with a weapon"
 
         remainingMP = player.mp
         for idx, piece in enumerate(pieces):

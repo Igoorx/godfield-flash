@@ -616,7 +616,7 @@ class AIProcessor:
             if len(attackList) == 0:
                 continue
             if score == PieceScore.DISCARD:
-                if len(self.player.pieces) == 16:
+                if self.player.handFull():
                     # Discard two items so we can receive new items in the next turn.
                     print("Bot is full of items! 2 items will be discarded.")
                     possibleDiscard = [attack[1] for attack in attackList]
@@ -629,6 +629,10 @@ class AIProcessor:
 
         print(f"Bot \"{self.player.name}\" couldn't do anything with it's current items.")
         print(self.player.pieces)
+
+        if self.player.handFull():
+            discard = next((p for p in self.player.pieces if p.getItemOrIllusion().id != Item.MORTAR_ID), self.player.pieces[0])
+            return self.player, [CommandPiece(self.server.itemManager.getItem(Item.DISCARD_ID)), discard]
 
         return self.player, [CommandPiece(self.server.itemManager.getItem(Item.DO_NOTHING_ID))]
 
