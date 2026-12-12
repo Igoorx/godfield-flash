@@ -151,7 +151,8 @@ class TurnHandler:
             and pieceList[idx - 1].item.type == "MAGIC"
         }
 
-    def validateAttack(self, atkData: AttackData, magicFreeIndices: set[int]):
+    def validateAttack(self, atkData: AttackData, magicFreeIndices: set[int]) -> int:
+        """Returns the MP available to a magical weapon after paying for miracles."""
         pieces = atkData.pieceList
         player = atkData.attacker
         kind = pieces[0].item.attackKind
@@ -166,7 +167,7 @@ class TurnHandler:
         if kind in ("DISCARD", "SELL", "ADD_ITEM"):
             assert len(pieces) > 1 if kind == "DISCARD" else len(pieces) == 2
             assert all(not p.isAbility and player.hasOwnedPiece(p) for p in pieces[1:]), "Action used an ability or unowned card"
-            return
+            return player.mp
 
         if kind == "DO_NOTHING":
             assert not player.handFull(), "Tried to pray with a full hand"
@@ -179,6 +180,7 @@ class TurnHandler:
             if item.type == "MAGIC" and idx not in magicFreeIndices:
                 remainingMP -= item.subValue
                 assert remainingMP >= 0, "Not enough MP for attack"
+        return remainingMP
 
     def queueAttack(self, atkData: AttackData, forced = False):
         # TODO: Maybe divide attack handing in different classes, like CommandChain, AttackCommand, Attribute and etc...
@@ -192,9 +194,10 @@ class TurnHandler:
             self.convertPiecesToOwnedPieces(atkData.attacker, atkData.pieceList)
 
         magicFreeIndices = self.getMagicFreeIndices(atkData.pieceList)
+        remainingMP = atkData.attacker.mp
 
         if not forced:
-            self.validateAttack(atkData, magicFreeIndices)
+            remainingMP = self.validateAttack(atkData, magicFreeIndices)
 
             if "FOG" in atkData.attacker.harms and atkData.attacker != atkData.defender:
                 getRandomAlive = self.room.getRandomAliveEnemy if atkData.attacker.isEnemy(atkData.defender) else self.room.getRandomAliveAlly
@@ -202,7 +205,6 @@ class TurnHandler:
                 print(f"Attack target changed to: {atkData.defender}")
 
         massiveAttack = False
-        magicalPiece: Optional[CommandPiece] = None
 
         for idx, piece in enumerate(atkData.pieceList):
             item = piece.item
@@ -222,10 +224,6 @@ class TurnHandler:
                 else:
                     atkData.attacker.usePiece(piece, isMagicFree)
                 atkData.attacker.deal += 1
-
-            if item.type == "MAGIC" and magicalPiece is not None and not isMagicFree:
-                magicalPiece.costMP = atkData.attacker.mp
-                atkData.damage = atkData.attacker.mp * 2
 
             if waivesPreviousMPCost:
                 continue
@@ -316,12 +314,11 @@ class TurnHandler:
                 atkData.attribute = ""
             elif item.attackExtra == "MAGICAL":
                 if atkData.assistantType is None:
-                    magicalPiece = piece
-                    magicalPiece.costMP = atkData.attacker.mp
-                    atkData.damage = atkData.attacker.mp * 2
+                    piece.costMP = remainingMP
+                    atkData.attacker.mp -= remainingMP
                 else:
                     piece.costMP = 100
-                    atkData.damage = 200
+                atkData.damage = piece.costMP * 2
                 atkData.extra.append(item.attackExtra)
             elif item.attackExtra and item.attackExtra != "PESTLE":
                 atkData.extra.append(item.attackExtra)
@@ -342,9 +339,6 @@ class TurnHandler:
                     atkData.damage = attack
 
             atkData.attribute = item.combineAttribute(atkData.attribute)
-
-        if magicalPiece is not None:
-            atkData.attacker.mp = 0
 
         pestle = atkData.pieceList[0].item.attackExtra == "PESTLE"
         if pestle and not massiveAttack:
