@@ -220,7 +220,7 @@ class Player:
     def dealItem(self, id: int, isAction: bool = False) -> bool:
         assert id in self.server.itemManager
 
-        if len(self.pieces) == 16:
+        if len(self.pieces) >= 16:
             print(f"{self.name} deal failed because hand is full")
             return False
 
@@ -247,9 +247,6 @@ class Player:
     def hasOwnedPiece(self, ownedPiece: CommandPiece) -> bool:
         return ownedPiece in self.pieces
 
-    def hasMagic(self, id: int) -> bool:
-        return id in self.magics
-
     def getItems(self, bypassIllusion: bool = True) -> Iterator[Item]:
         for piece in self.pieces:
             yield piece.item if bypassIllusion or piece.illusionItem is None else piece.illusionItem
@@ -259,10 +256,13 @@ class Player:
             return None
         return random.choice(self.pieces)
 
-    def getRandomMagic(self) -> int:
-        if len(self.magics) == 0:
-            return 0
-        return random.choice(self.magics)
+    def forgetRandomMagic(self) -> Optional[CommandPiece]:
+        if not self.magics:
+            return None
+        index = random.randrange(len(self.magics))
+        piece = CommandPiece(self.server.itemManager.getItem(self.magics.pop(index)), True)
+        piece.abilityIndex = index
+        return piece
 
     def discardPiece(self, ownedPiece: CommandPiece) -> bool:
         if not self.hasOwnedPiece(ownedPiece):
@@ -271,14 +271,6 @@ class Player:
 
         print(f"{self.name} discard piece {ownedPiece}")
         self.pieces.remove(ownedPiece)
-        return True
-
-    def discardMagic(self, id: int) -> bool:
-        if not self.hasMagic(id):
-            assert False, f"\"{self.name}\" tried to discard magic (id {id}) that he doesn't have"
-
-        print(f"{self.name} discard magic {id}")
-        self.magics.remove(id)
         return True
 
     def getOwnedPieceById(self, id: int) -> Optional[CommandPiece]:
@@ -306,22 +298,17 @@ class Player:
             # FIXED artifacts are eternal.
             pass
         elif item.type == "MAGIC":
-            assert noMPCost or self.mp >= item.subValue, f"\"{self.name}\" tried to use magic (id {id}) with not enough MP ({self.mp} < {item.subValue})"
-            self.magics.append(ownedPiece.item.id)
+            self.useMagic(item, noMPCost)
+            if len(self.magics) >= 6:
+                self.magics.pop(0)
+            self.magics.append(item.id)
             self.pieces.remove(ownedPiece)
-            if not noMPCost:
-                self.mp -= item.subValue
         else:
             self.pieces.remove(ownedPiece)
 
-    def useMagic(self, id: int, noMPCost: bool):
-        if not self.hasMagic(id):
-            print(self.magics)
-            assert False, f"\"{self.name}\" tried to use an magic ({id}) that he doesn't have"
-
-        item = self.server.itemManager.getItem(id)
-        assert noMPCost or self.mp >= item.subValue, f"\"{self.name}\" tried to use magic (id {id}) with not enough MP ({self.mp} < {item.subValue})"
-
+    def useMagic(self, item: Item, noMPCost: bool):
+        assert item.type == "MAGIC"
+        assert noMPCost or self.mp >= item.subValue, f"Not enough MP for miracle {item.id}"
         if not noMPCost:
             self.mp -= item.subValue
 

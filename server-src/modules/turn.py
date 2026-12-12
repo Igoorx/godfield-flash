@@ -122,9 +122,14 @@ class TurnHandler:
         self.retireCurrentAttack()
 
     def convertPiecesToOwnedPieces(self, player: Player, pieceList: list[CommandPiece]):
+        available = player.magics.copy()
         for idx in range(len(pieceList)):
             piece = pieceList[idx]
-            if piece.item.type == "FIXED" or piece.isAbility:
+            if piece.isAbility:
+                assert piece.item.id in available, "No unused learned copy of this miracle"
+                available.remove(piece.item.id)
+                continue
+            if piece.item.type == "FIXED":
                 continue
             ownedPiece = player.getOwnedPiece(piece, pieceList)
             if ownedPiece is None:
@@ -181,11 +186,12 @@ class TurnHandler:
                 break
             elif item.attackKind == "DISCARD":
                 assert len(atkData.pieceList) > 1
+                assert all(not p.isAbility and p.item.type != "FIXED" for p in atkData.pieceList[1:]), "Discard requires hand cards"
                 atkData.isAction = True
                 break
             elif not forced:
                 if piece.isAbility:
-                    atkData.attacker.useMagic(item.id, isMagicFree)
+                    atkData.attacker.useMagic(item, isMagicFree)
                 else:
                     atkData.attacker.usePiece(piece, isMagicFree)
                 atkData.attacker.deal += 1
@@ -472,8 +478,7 @@ class TurnHandler:
             item = piece.item
             if item.attackKind == "DISCARD":
                 assert atkData.attacker == atkData.defender
-                discardPieceList = [p for p in atkData.pieceList if p.item != item]
-                for discardPiece in discardPieceList:
+                for discardPiece in atkData.pieceList[1:]:
                     if discardPiece.item.attackExtra == "MORTAR":
                         continue
                     atkData.attacker.discardPiece(discardPiece)
@@ -514,13 +519,10 @@ class TurnHandler:
                 break
             elif item.attackKind == "REMOVE_ABILITIES": # Forget 1 miracle
                 chain = True
-                randomItem = self.server.itemManager.getItem(atkData.defender.getRandomMagic())
-                self.currentAttack.decidedPiece = atkData.decidedPiece = CommandPiece(randomItem) if randomItem.id != 0 else None
+                self.currentAttack.decidedPiece = atkData.decidedPiece = atkData.defender.forgetRandomMagic()
                 print(f"Decided item for \"{atkData.defender.name}\": {atkData.decidedPiece}")
                 if atkData.decidedPiece is not None:
                     itemId = atkData.decidedPiece.item.id
-                    atkData.decidedPiece.abilityIndex = atkData.defender.magics.index(itemId)
-                    atkData.defender.discardMagic(itemId)
                     for player in self.room.players:
                         if player in [atkData.defender, atkData.attacker]:
                             continue
@@ -605,9 +607,7 @@ class TurnHandler:
         for idx, piece in enumerate(pieceList):
             item = piece.item
 
-            if piece.isAbility:
-                assert player.hasMagic(item.id), "Defender does not know this miracle"
-            else:
+            if not piece.isAbility:
                 assert player.hasOwnedPiece(piece), "Defender does not own this card"
             if (piece.isAbility or item.type == "MAGIC") and idx not in magicFreeIndices:
                 remainingMP -= item.subValue
@@ -669,7 +669,7 @@ class TurnHandler:
         self.pendingAction = None
         for idx, piece in enumerate(pieceList):
             if piece.isAbility:
-                player.useMagic(piece.item.id, idx in magicFreeIndices)
+                player.useMagic(piece.item, idx in magicFreeIndices)
             else:
                 player.usePiece(piece, idx in magicFreeIndices)
             player.deal += 1
