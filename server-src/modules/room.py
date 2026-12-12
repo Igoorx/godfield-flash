@@ -395,7 +395,7 @@ class Room:
             if player.hp > 0 or player.dead:
                 continue
 
-            if self.getAliveCount() >= 2 and (piece := player.getOwnedPieceById(244)) is not None:  # REVIVE
+            if (piece := player.getOwnedPieceById(244)) is not None:  # REVIVE
                 self.turn.playerDyingAttack(player, piece)
                 continue
 
