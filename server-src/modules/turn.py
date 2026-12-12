@@ -565,12 +565,12 @@ class TurnHandler:
                 atkData.defender.removeAllHarms(True)
             elif item.attackKind == "ADD_HARM":
                 atkData.defender.addHarm(item.attackExtra)
-            elif hasDamaged:
-                if item.isAtkHarm():
-                    atkData.defender.addHarm(item.attackExtra)
 
         if hasDamaged:
             atkData.defender.takeDamage(atkData.damage)
+            attackItem = atkData.pieceList[0].item
+            if attackItem.isAtkHarm():
+                atkData.defender.addHarm(attackItem.attackExtra)
             if "ABSORB_HP" in atkData.extra:
                 atkData.attacker.increaseHP(atkData.damage)
             if "DAMAGE_TO_SELF" in atkData.extra:
@@ -689,9 +689,12 @@ class TurnHandler:
             for piece in ordinaryDefenses:
                 item = piece.item
                 if item.defenseKind == "DFS":
-                    if item.isDefHarm():
-                        atkData.defender.addHarm(item.defenseExtra)
                     atkData.damage = max(0, atkData.damage - item.getDef())
+
+            chain = self.inflictDamage(atkData)
+            for piece in ordinaryDefenses:
+                if piece.item.isDefHarm():
+                    atkData.defender.addHarm(piece.item.defenseExtra)
 
             if atkData.damage > 0:
                 for piece in ordinaryDefenses:
@@ -708,8 +711,6 @@ class TurnHandler:
                         newAttack.decidedValue = atkData.damage * 2
                     newAttack.isCounter = True
                     self.queueAttack(newAttack, True)
-
-            chain = self.inflictDamage(atkData)
 
         builder = XMLBuilder("COMMAND")
 
