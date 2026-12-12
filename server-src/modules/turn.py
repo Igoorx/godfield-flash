@@ -243,18 +243,20 @@ class TurnHandler:
                 atkData.isAction = True
                 atkData.decidedMystery = random.choice(Assistant.VALID_TYPES)
 
+                alivePlayers = self.room.getAlivePlayers()
                 if atkData.decidedMystery == "MARS":
-                    for player in self.room.players:
+                    for player in alivePlayers:
                         player.disease = "FEVER"
                 elif atkData.decidedMystery == "MERCURY":
-                    for player in self.room.players:
+                    for player in alivePlayers:
                         player.addHarm("FOG")
                 elif atkData.decidedMystery == "JUPITER":
-                    for player in self.room.players:
+                    for player in alivePlayers:
                         player.addHarm("ILLUSION")
                 elif atkData.decidedMystery == "SATURN":
-                    for player in self.room.players:
+                    for player in alivePlayers:
                         player.hp = 1
+                        player.assistant = None
                 elif atkData.decidedMystery == "URANUS":
                     atkData.isAction = False
                     atkData.defender = self.room.getRandomAlive()
@@ -269,12 +271,12 @@ class TurnHandler:
                 elif atkData.decidedMystery == "NEPTUNE":
                     atkData.attacker.increaseHP(60)
                 elif atkData.decidedMystery == "VENUS":
-                    for player in self.room.players:
+                    for player in alivePlayers:
                         player.yen = 99
                 elif atkData.decidedMystery == "EARTH":
                     everyoneItemCount: dict[Player, int] = {}
                     everyoneItemList: list[Item] = []
-                    for player in self.room.players:
+                    for player in alivePlayers:
                         everyoneItemCount[player] = len(player.pieces)
                         everyoneItemList += list(player.getItems())
                         player.pieces = list()
@@ -284,7 +286,7 @@ class TurnHandler:
                             player.pieces.append(CommandPiece(everyoneItemList[itemIdx]))
                             del everyoneItemList[itemIdx]
                 elif atkData.decidedMystery == "MOON":
-                    for player in self.room.players:
+                    for player in alivePlayers:
                         player.assistant = Assistant.createRandom(player)
                 break
             elif item.attackKind == "SET_ASSISTANT":
@@ -426,13 +428,13 @@ class TurnHandler:
                 atkData.mortar.writeXML(builder.mortar)
             if atkData.decidedMystery is not None:
                 builder.mystery(atkData.decidedMystery)
-                if atkData.decidedMystery == "EARTH" and user.player is not None:
+                if atkData.decidedMystery == "EARTH" and user.player is not None and not user.player.dead:
                     bResult = builder.mysteryResult
                     for piece in user.player.pieces:
                         bResult.item(str(piece.item.id))
                 elif atkData.decidedMystery == "MOON":
                     bResult = builder.mysteryResult
-                    for player in self.room.players:
+                    for player in self.room.getAlivePlayers():
                         assert player.assistant is not None
                         bPlayer = bResult.player
                         bPlayer.name(player.name)
@@ -548,7 +550,7 @@ class TurnHandler:
                     atkData.attacker.increaseYen(item.value)
                     atkData.defender.decreaseYen(item.value)
             elif item.attackKind == "SCATTER_YEN":
-                for player in self.room.players:
+                for player in self.room.getAlivePlayers():
                     player.increaseYen(item.value)
             elif item.attackKind == "SET_ASSISTANT":
                 assert atkData.decidedAssistant is not None

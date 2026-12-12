@@ -106,6 +106,9 @@ class Room:
     def getRandomAliveAlly(self, me: Player, exceptMe: bool = True) -> Player:
         return random.choice([player for player in self.players if not player.dead and (not exceptMe or player != me) and not player.isEnemy(me)])
 
+    def getAlivePlayers(self) -> list[Player]:
+        return [player for player in self.players if not player.dead]
+
     def getAliveCount(self) -> int:
         return sum(not player.dead for player in self.players)
 
