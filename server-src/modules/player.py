@@ -157,7 +157,7 @@ class Player:
     def addHarm(self, harm: str):
         assert harm in Item.ALL_DISEASES or harm in Item.ALL_HARMS
 
-        if self.disease == "HEAVEN":
+        if self.disease == "HEAVEN" and harm in Item.ALL_DISEASES:
             self.takeDamage(999)
             self.worseChance = 0
             print(f"\"{self.name}\": FALL FROM THE HEAVEN!")

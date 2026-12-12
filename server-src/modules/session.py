@@ -181,6 +181,8 @@ class Session:
                 newSession = FakeSession()
                 self.room.users[0] = newSession
                 self.room.startGame()
+                if self.room.ended:
+                    self.room.playing = False
                 if longestMatchSession is None or self.room.inningCount > maxInningCount:
                     longestMatchSession = newSession
                     maxInningCount = self.room.inningCount
