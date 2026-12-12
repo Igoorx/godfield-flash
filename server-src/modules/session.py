@@ -302,25 +302,27 @@ class Session:
         assert self.room is not None
         assert self.player is not None
 
+        decision = self.room.turn.getPendingDecision()
+        assert decision is not None and decision[1] == self.player and decision[0] in ("ATTACK", "DEFENSE"), (
+            "No command is pending for this player"
+        )
+        action, _ = decision
+
         piece = xmldict.get("piece", [])
         target = xmldict.get("@target")
-        power = xmldict.get("power", None)
+        assert (target is not None) == (action == "ATTACK"), "Command does not match the pending action"
 
         if type(piece) is not list:
             piece = [piece]
 
         piece = [CommandPiece.fromDict(self.server.itemManager, x) for x in piece]
 
-        decidedExchange = None
-        if power is not None:
-            decidedExchange = dict()
-            for kv in power:
-                key = kv.get("@key")
-                value = int(kv.get("#text"))
-                decidedExchange[key] = value
+        if action == "ATTACK":
+            power = xmldict.get("power")
+            decidedExchange = None
+            if power is not None:
+                decidedExchange = {kv.get("@key"): int(kv.get("#text")) for kv in power}
 
-        endInning = False
-        if target is not None:
             target = self.room.getPlayer(target)
             assert target is not None
             self.room.turn.attackerCommand(self.player, piece, target, decidedExchange)

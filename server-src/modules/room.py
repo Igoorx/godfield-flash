@@ -187,8 +187,9 @@ class Room:
                     builder.commandChain.hp(str(atkData.decidedHP))
                 if atkData.decidedAssistant is not None:
                     builder.commandChain.assistantType(atkData.decidedAssistant)
-                if atkData.attacker == atkData.defender and atkData.decidedPiece is not None:
-                    atkData.decidedPiece.writeXML(builder.commandChain.piece)
+                pendingBuy = self.turn.getPendingDecision() == ("BUY", atkData.attacker)
+                if atkData.decidedPiece is not None and (pendingBuy or atkData.attacker == atkData.defender):
+                    atkData.decidedPiece.writeXML(bCommand.commandChain.piece)
 
         session.sendXml(builder)
 
@@ -274,19 +275,11 @@ class Room:
 
         if self.playing and (len(self.users) > 1 or player.session not in self.users):
             player.session = None
+            if self.ended:
+                return
             player.enableAIProcessor()
-            assert player.aiProcessor is not None
-
-            endInning = False
-            atkData = self.turn.currentAttack
-            if atkData is None:
-                if self.turn.attacker == player:
-                    self.turn.attackerCommand(player, *player.aiProcessor.onAttackTurn())
-                    endInning = True
-            elif atkData.defender == player:
-                endInning = self.turn.defenderCommand(player, player.aiProcessor.onDefenseTurn())
-
-            if endInning:
+            decision = self.turn.getPendingDecision()
+            if decision is not None and decision[1] == player and self.turn.handlePendingBotAction():
                 self.nextInning()
         else:
             self.players.remove(player)
@@ -527,7 +520,7 @@ class Room:
         self.broadXml(builder)
 
     def nextInning(self):
-        while True:
+        while self.playing and not self.ended and self.turn.getPendingDecision() is None:
             if not self.endInning():
                 # Player input is required to proceed.
                 break
@@ -538,8 +531,7 @@ class Room:
 
             self.startInning()
 
-            if self.turn.attacker.aiProcessor is not None:
-                self.turn.attackerCommand(self.turn.attacker, *self.turn.attacker.aiProcessor.onAttackTurn())
+            if self.turn.handlePendingBotAction():
                 continue
 
             # Player input is required to proceed.

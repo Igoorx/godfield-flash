@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Literal, Optional
 if TYPE_CHECKING:
     from server import Server
     from modules.room import Room
@@ -11,7 +11,7 @@ from modules.attackData import AttackData
 from modules.assistant import Assistant
 
 import random
-from queue import Queue
+from queue import Empty, Queue
 
 __all__ = ("TurnHandler",)
 
@@ -22,6 +22,7 @@ class TurnHandler:
     currentAttack: Optional[AttackData]
     attackQueue: Queue[AttackData]
     attacker: Player
+    pendingAction: Optional[Literal["ATTACK", "DEFENSE", "BUY"]]
 
     __slots__ = tuple(__annotations__)
 
@@ -34,6 +35,50 @@ class TurnHandler:
         self.currentAttack = None
         self.attackQueue = Queue()
         self.attacker = attacker # type: ignore
+        self.pendingAction = "ATTACK" if attacker is not None else None
+
+    def getPendingDecision(self) -> Optional[tuple[Literal["ATTACK", "DEFENSE", "BUY"], Player]]:
+        if not self.room.playing or self.room.ended:
+            return None
+
+        action = self.pendingAction
+        atkData = self.currentAttack
+        if atkData is None:
+            if action is None:
+                return None
+            assert action == "ATTACK", f"{action} pending without an active attack"
+            assert not self.attacker.dead, "Attack pending with a dead attacker"
+            return action, self.attacker
+
+        assert action in ("DEFENSE", "BUY"), "Active attack has no defense or Buy response pending"
+        assert not atkData.defender.dead, f"{action} pending with a dead defender"
+        return action, atkData.defender if action == "DEFENSE" else atkData.attacker
+
+    def handlePendingBotAction(self) -> bool:
+        decision = self.getPendingDecision()
+        if decision is None:
+            return False
+
+        action, player = decision
+        ai = player.aiProcessor
+        if ai is None:
+            return False
+
+        if action == "ATTACK":
+            self.attackerCommand(player, *ai.onAttackTurn())
+        elif action == "DEFENSE":
+            return self.defenderCommand(player, ai.onDefenseTurn())
+        elif action == "BUY":
+            atkData = self.currentAttack
+            assert atkData is not None and atkData.decidedPiece is not None
+            self.playerBuyResponse(player, ai.getBuyResponse(atkData.decidedPiece.item))
+        else:
+            raise AssertionError(f"Unhandled pending bot action: {action!r}")
+        return True
+
+    def retireCurrentAttack(self):
+        self.currentAttack = None
+        self.pendingAction = None
 
     def playerDyingAttack(self, player: Player, piece: CommandPiece):
         builder = XMLBuilder("DYING")
@@ -52,11 +97,11 @@ class TurnHandler:
             self.queueAttack(newAttack, True)
 
     def playerBuyResponse(self, player: Player, response: bool):
+        assert self.getPendingDecision() == ("BUY", player), "No Buy response is pending for this player"
         assert self.currentAttack is not None
 
         atkData = self.currentAttack
-        assert player == atkData.attacker
-        assert atkData.pieceList[0].item.attackKind == "BUY"
+        assert atkData.pieceList and atkData.pieceList[0].item.attackKind == "BUY"
         assert atkData.decidedPiece is not None
 
         decidedItem = atkData.decidedPiece.item
@@ -74,6 +119,7 @@ class TurnHandler:
             atkData.attacker.decreaseYen(decidedItem.price)
 
         self.room.broadXml(builder)
+        self.retireCurrentAttack()
 
     def convertPiecesToOwnedPieces(self, player: Player, pieceList: list[CommandPiece]):
         for idx in range(len(pieceList)):
@@ -337,22 +383,31 @@ class TurnHandler:
             self.attackQueue.put(atkData)
 
     def doAttack(self, atkData: Optional[AttackData] = None) -> bool:
-        if atkData is not None:
-            self.currentAttack = atkData
-        else:
-            atkData = self.currentAttack = self.attackQueue.get()
-        missed = False if "DARK_CLOUD" in atkData.defender.harms else 0 < atkData.chance < random.randrange(1, 100 + 1)
+        assert self.currentAttack is None, "Attempted to process an attack while another attack is active"
+        if atkData is None:
+            try:
+                atkData = self.attackQueue.get_nowait()
+            except Empty:
+                return True
 
         if atkData.defender.dead:
-            assert atkData.chance != 0 or atkData.isCounter or atkData.assistantType, f"Dead being attacked! ({atkData}, Piece={atkData.pieceList})"
+            assert atkData.chance != 0 or atkData.isCounter or atkData.assistantType, (
+                f"Dead being attacked! ({atkData}, Piece={atkData.pieceList})"
+            )
+            self.retireCurrentAttack()
             print("Attack skipped because defender is dead.")
             return True
 
         print(f"Current Attack: {atkData}")
 
-        endInning = missed
-        if atkData.attacker == atkData.defender:
-            endInning = self.defenderCommand(atkData.defender, [])
+        self.currentAttack = atkData
+        self.pendingAction = None
+        missed = False if "DARK_CLOUD" in atkData.defender.harms else 0 < atkData.chance < random.randrange(1, 100 + 1)
+
+        # The Flash client finishes self-targeted attacks and Mortar hits without a defense turn.
+        needsDefense = not missed and atkData.attacker != atkData.defender and atkData.mortar is None
+        if not missed and not needsDefense:
+            self.inflictDamage(atkData)
 
         # We need to build the XML for every user because of the MYSTERY "EARTH"...
         # TODO: maybe this could be improved if we could somehow copy the XMLBuilder
@@ -396,13 +451,15 @@ class TurnHandler:
                 atkData.decidedPiece.writeXML(builder.commandChain.piece)
             user.sendXml(builder)
 
-        if not missed:
-            if atkData.attacker != atkData.defender and atkData.defender.aiProcessor is not None:
-                return self.defenderCommand(atkData.defender, atkData.defender.aiProcessor.onDefenseTurn())
-        else:
+        if needsDefense:
+            self.pendingAction = "DEFENSE"
+            return self.handlePendingBotAction()
+        if missed:
             print("Attack missed!")
 
-        return endInning
+        self.retireCurrentAttack()
+
+        return True
 
     def inflictDamage(self, atkData: AttackData) -> bool:
         assert self.currentAttack is not None
@@ -526,10 +583,8 @@ class TurnHandler:
         return chain
 
     def attackerCommand(self, player: Player, pieceList: list[CommandPiece], target: Player, decidedExchange: Optional[dict[str, int]] = None):
-        if self.currentAttack is None:
-            assert player == self.attacker
-        else:
-            assert player == self.currentAttack.attacker
+        assert self.getPendingDecision() == ("ATTACK", player), "No attack is pending for this player"
+        assert self.attackQueue.empty(), "Attack started with queued attacks remaining"
 
         print("New Attacker Command!")
         print(f"Used: {pieceList}")
@@ -537,6 +592,7 @@ class TurnHandler:
         newAttack = AttackData(player, target, pieceList)
         newAttack.decidedExchange = decidedExchange
         self.queueAttack(newAttack)
+        self.pendingAction = None
 
     def validateDefense(self, player: Player, atkData: AttackData, pieceList: list[CommandPiece], magicFreeIndices: set[int]) -> tuple[Optional[str], list[CommandPiece]]:
         redirect: Optional[str] = None
@@ -591,10 +647,12 @@ class TurnHandler:
 
     # TODO: Maybe divide defense handing in different classes, like CommandChain, DefenseCommand, Attribute and etc...
     def defenderCommand(self, player: Player, pieceList: list[CommandPiece]) -> bool:
+        assert self.getPendingDecision() == ("DEFENSE", player), "No defense is pending for this player"
         assert self.currentAttack is not None
+        assert self.currentAttack.attacker != self.currentAttack.defender
+        assert self.currentAttack.mortar is None
 
         atkData = self.currentAttack.clone()
-        assert player == atkData.defender
         if "GLORY" in player.harms:
             assert len(pieceList) <= 1, "Player with GLORY used more than one defense card"
 
@@ -608,6 +666,7 @@ class TurnHandler:
 
         redirect, ordinaryDefenses = self.validateDefense(player, atkData, pieceList, magicFreeIndices)
 
+        self.pendingAction = None
         for idx, piece in enumerate(pieceList):
             if piece.isAbility:
                 player.useMagic(piece.item.id, idx in magicFreeIndices)
@@ -654,12 +713,6 @@ class TurnHandler:
                     self.queueAttack(newAttack, True)
 
             chain = self.inflictDamage(atkData)
-            if atkData.attacker == atkData.defender:
-                print("Self attack, no defense!")
-                return True
-            if atkData.mortar is not None:
-                print("Mortar attack, no defense!")
-                return True
 
         builder = XMLBuilder("COMMAND")
 
@@ -683,23 +736,17 @@ class TurnHandler:
 
         self.room.broadXml(builder)
 
-        if redirect is not None:
-            if redirect == "BLOCK" or atkData.defender.dead:
-                return True
-            elif atkData.attacker == atkData.defender:
+        if redirect in ("REFLECT", "FLICK") and not atkData.defender.dead:
+            if atkData.attacker == atkData.defender:
                 self.inflictDamage(atkData)
-                return True
-            elif atkData.defender.aiProcessor is not None:
-                return self.defenderCommand(atkData.defender, atkData.defender.aiProcessor.onDefenseTurn())
-            return False
-
-        if atkData.pieceList[0].item.attackKind == "BUY":
-            if atkData.decidedPiece is None or atkData.attacker.yen < atkData.decidedPiece.item.price:
-                return True
             else:
-                if atkData.attacker.aiProcessor is not None:
-                    self.playerBuyResponse(atkData.attacker, atkData.attacker.aiProcessor.getBuyResponse(atkData.decidedPiece.item))
-                    return True
-                return False
+                self.pendingAction = "DEFENSE"
+                return self.handlePendingBotAction()
+        elif redirect is None and atkData.pieceList[0].item.attackKind == "BUY":
+            if atkData.decidedPiece is not None and atkData.attacker.yen >= atkData.decidedPiece.item.price:
+                self.pendingAction = "BUY"
+                return self.handlePendingBotAction()
+
+        self.retireCurrentAttack()
 
         return True
