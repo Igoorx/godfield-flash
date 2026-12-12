@@ -321,6 +321,7 @@ class Session:
             power = xmldict.get("power")
             decidedExchange = None
             if power is not None:
+                assert isinstance(power, list) and len(power) == 3, "Exchange powers are not a list of three entries"
                 decidedExchange = {kv.get("@key"): int(kv.get("#text")) for kv in power}
 
             target = self.room.getPlayer(target)

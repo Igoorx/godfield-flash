@@ -664,8 +664,9 @@ class AIProcessor:
             sum = decidedExchange["HP"] - 99
             decidedExchange["HP"] = 99
 
-        decidedExchange["MP"] += sum
-        assert decidedExchange["MP"] <= 99
+        extraMP = min(sum, 99 - decidedExchange["MP"])
+        decidedExchange["MP"] += extraMP
+        decidedExchange["YEN"] += sum - extraMP
         return decidedExchange
 
     def onDefenseTurn(self) -> list[CommandPiece]:

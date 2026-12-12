@@ -149,6 +149,34 @@ class TurnHandler:
             and pieceList[idx - 1].item.type == "MAGIC"
         }
 
+    def validateAttack(self, atkData: AttackData, magicFreeIndices: set[int]):
+        pieces = atkData.pieceList
+        player = atkData.attacker
+        kind = pieces[0].item.attackKind
+        exchange = atkData.decidedExchange
+        if kind == "EXCHANGE":
+            assert exchange is not None and exchange.keys() == {"HP", "MP", "YEN"}
+            assert all(0 <= value <= 99 for value in exchange.values()), "Invalid Exchange allocation"
+            assert sum(exchange.values()) == player.hp + player.mp + player.yen, "Exchange changed total power"
+        else:
+            assert exchange is None, "Power values supplied for a non-Exchange attack"
+
+        if kind in ("DISCARD", "SELL", "ADD_ITEM"):
+            assert len(pieces) > 1 if kind == "DISCARD" else len(pieces) == 2
+            assert all(not p.isAbility and player.hasOwnedPiece(p) for p in pieces[1:]), "Action used an ability or unowned card"
+            return
+
+        if kind == "DO_NOTHING":
+            assert not any(item.type == "WEAPON" for item in player.getItems())
+
+        remainingMP = player.mp
+        for idx, piece in enumerate(pieces):
+            item = piece.item
+            assert atkData.isValidAttackItem(item, idx == 0, idx - 1 in magicFreeIndices), f"Invalid attack item: {item}"
+            if item.type == "MAGIC" and idx not in magicFreeIndices:
+                remainingMP -= item.subValue
+                assert remainingMP >= 0, "Not enough MP for attack"
+
     def queueAttack(self, atkData: AttackData, forced = False):
         # TODO: Maybe divide attack handing in different classes, like CommandChain, AttackCommand, Attribute and etc...
         assert forced or len(atkData.pieceList) > 0
@@ -157,36 +185,32 @@ class TurnHandler:
 
         print(f"QueueAttack: pieceList={atkData.pieceList}")
 
-        if not forced and "FOG" in atkData.attacker.harms and atkData.attacker != atkData.defender:
-            getRandomAlive = self.room.getRandomAliveEnemy if atkData.attacker.isEnemy(atkData.defender) else self.room.getRandomAliveAlly
-            atkData.defender = getRandomAlive(atkData.attacker)
-            print(f"Attack target changed to: {atkData.defender}")
+        if not forced:
+            self.convertPiecesToOwnedPieces(atkData.attacker, atkData.pieceList)
+
+        magicFreeIndices = self.getMagicFreeIndices(atkData.pieceList)
+
+        if not forced:
+            self.validateAttack(atkData, magicFreeIndices)
+
+            if "FOG" in atkData.attacker.harms and atkData.attacker != atkData.defender:
+                getRandomAlive = self.room.getRandomAliveEnemy if atkData.attacker.isEnemy(atkData.defender) else self.room.getRandomAliveAlly
+                atkData.defender = getRandomAlive(atkData.attacker)
+                print(f"Attack target changed to: {atkData.defender}")
 
         massiveAttack = False
         magicalPiece: Optional[CommandPiece] = None
-
-        if not forced:
-            self.convertPiecesToOwnedPieces(atkData.attacker, atkData.pieceList)
-            print(f"ownedPieceList={atkData.pieceList}")
-
-        magicFreeIndices = self.getMagicFreeIndices(atkData.pieceList)
 
         for idx, piece in enumerate(atkData.pieceList):
             item = piece.item
             isMagicFree = idx in magicFreeIndices
             waivesPreviousMPCost = idx - 1 in magicFreeIndices
-            if not forced:
-                assert atkData.isValidAttackItem(item, idx == 0, waivesPreviousMPCost), f"Invalid attack used! (Item: {repr(item)})"
 
             if item.attackKind == "DO_NOTHING":
-                assert len(atkData.pieceList) == 1
-                assert not any(item.type == "WEAPON" for item in atkData.attacker.getItems())
                 atkData.isAction = True
                 atkData.attacker.deal += 1
                 break
             elif item.attackKind == "DISCARD":
-                assert len(atkData.pieceList) > 1
-                assert all(not p.isAbility and p.item.type != "FIXED" for p in atkData.pieceList[1:]), "Discard requires hand cards"
                 atkData.isAction = True
                 break
             elif not forced:
@@ -204,32 +228,17 @@ class TurnHandler:
                 continue
 
             if item.attackKind == "EXCHANGE":
-                assert len(atkData.pieceList) == 1
-                assert atkData.decidedExchange is not None
                 atkData.isAction = True
-
-                sum1 = atkData.decidedExchange["HP"] + atkData.decidedExchange["MP"] + atkData.decidedExchange["YEN"]
-                sum2 = atkData.attacker.hp + atkData.attacker.mp + atkData.attacker.yen
-                assert sum1 == sum2, str(atkData.decidedExchange)
                 break
             elif item.attackKind == "SELL":
-                assert len(atkData.pieceList) == 2
                 if atkData.assistantType is None:
                     atkData.attacker.discardPiece(atkData.pieceList[1])
                 atkData.decidedValue = atkData.pieceList[1].item.price
                 break
-            elif item.attackKind == "BUY":
-                assert len(atkData.pieceList) == 1
-                break
-            elif item.attackKind == "REMOVE_ITEMS":  # Sweep away 1 item
-                assert len(atkData.pieceList) == 1
-                break
-            elif item.attackKind == "REMOVE_ABILITIES": # Forget 1 miracle
-                assert len(atkData.pieceList) == 1
+            elif item.attackKind in ("BUY", "REMOVE_ITEMS", "REMOVE_ABILITIES", "ADD_ITEM"):
                 break
 
             if item.attackKind == "MYSTERY":
-                assert len(atkData.pieceList) == 1
                 atkData.isAction = True
                 atkData.decidedMystery = random.choice(Assistant.VALID_TYPES)
 
@@ -278,7 +287,6 @@ class TurnHandler:
                         player.assistant = Assistant.createRandom(player)
                 break
             elif item.attackKind == "SET_ASSISTANT":
-                assert len(atkData.pieceList) == 1 + (1 if isMagicFree else 0)
                 if self.room.forceNextAssistant is not None:
                     atkData.decidedAssistant = self.room.forceNextAssistant
                     self.room.forceNextAssistant = None
@@ -286,21 +294,17 @@ class TurnHandler:
                     atkData.decidedAssistant = random.choice(Assistant.VALID_TYPES)
                 continue
             elif item.attackKind == "INCREASE_OR_DECREASE_HP":
-                assert len(atkData.pieceList) == 1
                 atkData.decidedHP = 10 if random.randrange(0, 2) == 1 else -10
                 break
-            elif item.attackKind == "ADD_ITEM":
-                assert len(atkData.pieceList) == 2
-                break
 
-            if item.attackExtra == "INCREASE_ATK":
+            if item.attackExtra in ("INCREASE_ATK", "ADD_ATTRIBUTE"):
                 if atkData.damage == -1:
                     atkData.damage = 0
                 atkData.damage += item.getAtk()
             elif item.attackExtra == "DOUBLE_ATK":
                 assert atkData.attribute is not None
                 assert atkData.damage >= 0 and len(atkData.pieceList) > 1, "Tried to use DOUBLE_ATK alone"
-                atkData.damage *= 2
+                atkData.damage = min(9999, atkData.damage * 2)
             elif item.attackExtra == "WIDE_ATK":
                 assert atkData.attribute is not None
                 assert atkData.damage >= 0 and len(atkData.pieceList) > 1, "Tried to use WIDE_ATK alone"
@@ -316,26 +320,8 @@ class TurnHandler:
                     piece.costMP = 100
                     atkData.damage = 200
                 atkData.extra.append(item.attackExtra)
-            elif item.attackExtra == "PESTLE":
-                assert len(atkData.pieceList) == 1
-                mortar = None
-                for player in self.room.players:
-                    if player.dead:
-                        continue
-                    mortarPiece = player.getOwnedPieceById(245)
-                    if mortarPiece is not None:
-                        mortar = (player, mortarPiece)
-                        break
-                if mortar is not None:
-                    atkData.mortar = mortar[1]
-                    atkData.damage = 999
-                    atkData.defender = mortar[0]
-                else:
-                    atkData.defender = self.room.getRandomAlive()
-                print("Mortar attack target selected.")
-            else:
-                if item.attackExtra and item.attackExtra not in ["ADD_ATTRIBUTE"]:
-                    atkData.extra.append(item.attackExtra)
+            elif item.attackExtra and item.attackExtra != "PESTLE":
+                atkData.extra.append(item.attackExtra)
 
             if item.attackKind == "ATK":
                 attack = item.getAtk()
@@ -359,6 +345,15 @@ class TurnHandler:
 
         if magicalPiece is not None:
             atkData.attacker.mp = 0
+
+        pestle = atkData.pieceList[0].item.attackExtra == "PESTLE"
+        if pestle and not massiveAttack:
+            for player in self.room.players:
+                if not player.dead and player.getOwnedPieceById(245) is not None:
+                    atkData.defender = player
+                    break
+            else:
+                atkData.defender = self.room.getRandomAlive()
 
         if massiveAttack:
             assert not atkData.isAction and atkData.chance > 0
@@ -408,11 +403,19 @@ class TurnHandler:
 
         self.currentAttack = atkData
         self.pendingAction = None
+
         missed = False if "DARK_CLOUD" in atkData.defender.harms else 0 < atkData.chance < random.randrange(1, 100 + 1)
+
+        if atkData.pieceList[0].item.attackExtra == "PESTLE":
+            atkData.mortar = atkData.defender.getOwnedPieceById(245)
+            if atkData.mortar is not None:
+                atkData.damage = min(9999, atkData.damage * 10)
 
         # The Flash client finishes self-targeted attacks and Mortar hits without a defense turn.
         needsDefense = not missed and atkData.attacker != atkData.defender and atkData.mortar is None
         if not missed and not needsDefense:
+            if atkData.mortar is not None:
+                atkData.defender.discardPiece(atkData.mortar)
             self.inflictDamage(atkData)
 
         # We need to build the XML for every user because of the MYSTERY "EARTH"...
