@@ -341,10 +341,7 @@ class TurnHandler:
                 if atkData.damage == -1:
                     atkData.damage = attack
 
-            if atkData.attribute is None or atkData.attribute == "LIGHT" or item.attackExtra == "ADD_ATTRIBUTE":
-                atkData.attribute = item.attribute
-            elif atkData.attribute != item.attribute and item.attribute != "LIGHT":
-                atkData.attribute = ""
+            atkData.attribute = item.combineAttribute(atkData.attribute)
 
         if magicalPiece is not None:
             atkData.attacker.mp = 0
@@ -644,10 +641,7 @@ class TurnHandler:
             )
 
             ordinaryDefenses.append(piece)
-            if defenseAttr is None or defenseAttr == "LIGHT":
-                defenseAttr = item.attribute
-            elif defenseAttr != item.attribute and item.attribute != "LIGHT":
-                defenseAttr = ""
+            defenseAttr = item.combineAttribute(defenseAttr)
 
         if redirect is None and pieceList:
             assert Item.checkDefense(atkData.attribute, defenseAttr), f"Invalid defense used! (Attack Attr: {atkData.attribute}, Def Attr: {defenseAttr})"

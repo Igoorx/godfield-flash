@@ -235,10 +235,7 @@ class AIProcessor:
             item = piece.getItemOrIllusion()
             if idx > 0 and item.attackExtra == "MAGIC_FREE" and pieces[idx - 1].item.type == "MAGIC":
                 continue
-            if attribute is None or attribute == "LIGHT" or item.attackExtra == "ADD_ATTRIBUTE":
-                attribute = item.attribute
-            elif attribute != item.attribute and item.attribute != "LIGHT":
-                attribute = ""
+            attribute = item.combineAttribute(attribute)
         return attribute
 
     def canBeInstantlyKilledBy(self, defender: Player, pieceOrPieces: CommandPiece | list[CommandPiece], overrideDamage: Optional[int] = None) -> bool:

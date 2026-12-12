@@ -168,6 +168,19 @@ class Item:
                 return self.value
         return 0
 
+    def combineAttribute(self, current: Optional[str]) -> str:
+        if current is None or self.attackExtra == "ADD_ATTRIBUTE":
+            return self.attribute
+        if current == self.attribute:
+            return current
+        if current == "DARK" or self.attribute == "DARK":
+            return ""
+        if current == "LIGHT":
+            return self.attribute
+        if self.attribute == "LIGHT":
+            return current
+        return ""
+
     @staticmethod
     def checkDefense(attackAttr: Optional[str], defenseAttr: Optional[str]):
         if attackAttr is None:
