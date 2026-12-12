@@ -32,6 +32,7 @@ class TurnHandler:
         self.new()
 
     def new(self, attacker: Optional[Player] = None):
+        assert self.attackQueue.empty(), "Attempt to start a new turn while we have unresolved attacks!"
         self.currentAttack = None
         self.attackQueue = Queue()
         self.attacker = attacker # type: ignore
