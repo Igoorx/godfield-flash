@@ -335,9 +335,9 @@ class Session:
         piece = [CommandPiece.fromDict(self.server.itemManager, x) for x in piece]
 
         if action == "ATTACK":
-            power = xmldict.get("power")
             decidedExchange = None
-            if power is not None:
+            if "power" in xmldict:
+                power = xmldict["power"]
                 assert isinstance(power, list) and len(power) == 3, "Exchange powers are not a list of three entries"
                 decidedExchange = {kv.get("@key"): int(kv.get("#text")) for kv in power}
 
@@ -346,6 +346,7 @@ class Session:
             self.room.turn.attackerCommand(self.player, piece, target, decidedExchange)
             endInning = True
         else:
+            assert "power" not in xmldict, "Exchange powers supplied during defense"
             endInning = self.room.turn.defenderCommand(self.player, piece)
 
         if endInning:

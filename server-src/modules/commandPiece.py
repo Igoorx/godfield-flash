@@ -44,10 +44,15 @@ class CommandPiece:
     
     @staticmethod
     def fromDict(itemManager: ItemManager, x: dict):
-        piece = CommandPiece(itemManager.getItem(int(x["item"])))
-        piece.illusionItemIndex = int(x["illusionItemIndex"]) if "illusionItemIndex" in x else -1
-        piece.abilityIndex = int(x["abilityIndex"]) if "abilityIndex" in x else -1
-        piece.isAbility = "isAbility" in x
+        assert x.keys() <= {"item", "isAbility", "illusionItemIndex"}, "Unexpected command piece metadata"
+        piece = CommandPiece(itemManager.getItem(int(x["item"])), "isAbility" in x)
+        if piece.isAbility:
+            assert piece.item.type == "MAGIC", "Non-miracle submitted as a learned ability"
+            assert x["isAbility"] in (None, ""), "Unexpected value in ability marker"
+        if "illusionItemIndex" in x:
+            assert piece.item.type != "FIXED" and piece.item.canBeAffectedByIllusion(), "Illusion index supplied for an ineligible item"
+            piece.illusionItemIndex = int(x["illusionItemIndex"])
+            assert piece.illusionItemIndex >= 0, "Negative illusion index"
         return piece
     
     def writeXML(self, piece: XMLNode):
