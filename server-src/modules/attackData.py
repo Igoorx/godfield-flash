@@ -61,7 +61,7 @@ class AttackData:
         return f"<AttackData Attacker={self.attacker}{' (assistant)' if self.assistantType else ''}, Defender={self.defender}, Damage={self.damage}, Extra={self.extra}, Attribute={self.attribute}, DecidedValue={self.decidedValue}>"
 
     def clone(self) -> AttackData:
-        clone = AttackData(self.attacker, self.defender, self.pieceList)
+        clone = AttackData(self.attacker, self.defender, [piece.clone() for piece in self.pieceList])
 
         clone.isAction = self.isAction
         clone.isLast = self.isLast
@@ -69,7 +69,7 @@ class AttackData:
 
         clone.damage = self.damage
         clone.chance = self.chance
-        clone.extra = self.extra
+        clone.extra = self.extra.copy()
         clone.attribute = self.attribute
 
         clone.mortar = self.mortar
@@ -78,7 +78,7 @@ class AttackData:
         clone.decidedValue = self.decidedValue
         clone.decidedHP = self.decidedHP
         clone.decidedMystery = self.decidedMystery
-        clone.decidedExchange = self.decidedExchange
+        clone.decidedExchange = self.decidedExchange.copy() if self.decidedExchange is not None else None
         clone.decidedPiece = self.decidedPiece
         clone.decidedAssistant = self.decidedAssistant
         return clone

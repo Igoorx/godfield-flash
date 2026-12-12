@@ -22,6 +22,7 @@ class TurnHandler:
     currentAttack: Optional[AttackData]
     attackQueue: Queue[AttackData]
     attacker: Player
+    dyingAttacker: Optional[Player]
     pendingAction: Optional[Literal["ATTACK", "DEFENSE", "BUY"]]
 
     __slots__ = tuple(__annotations__)
@@ -29,13 +30,14 @@ class TurnHandler:
     def __init__(self, room: Room):
         self.room = room
         self.server = room.server
+        self.attackQueue = Queue()
         self.new()
 
     def new(self, attacker: Optional[Player] = None):
         assert self.attackQueue.empty(), "Attempt to start a new turn while we have unresolved attacks!"
         self.currentAttack = None
-        self.attackQueue = Queue()
         self.attacker = attacker # type: ignore
+        self.dyingAttacker = None
         self.pendingAction = "ATTACK" if attacker is not None else None
 
     def getPendingDecision(self) -> Optional[tuple[Literal["ATTACK", "DEFENSE", "BUY"], Player]]:
@@ -81,21 +83,20 @@ class TurnHandler:
         self.currentAttack = None
         self.pendingAction = None
 
-    def playerDyingAttack(self, player: Player, piece: CommandPiece):
+    def showDyingPiece(self, player: Player, piece: CommandPiece):
         builder = XMLBuilder("DYING")
+        if player is self.dyingAttacker:
+            builder.isAttacker
         piece.writeXML(builder.piece)
         self.room.broadXml(builder)
 
-        if piece.item.attackExtra == "REVIVE":
-            print("REVIVE")
-            player.discardPiece(piece)
-            player.increaseHP(piece.item.value)
-        else:
-            print("DYING ATTACK")
-            newAttack = AttackData(player, player, [piece])
-            piece.illusionItem = None
-            newAttack.decidedValue = 30
-            self.queueAttack(newAttack, True)
+    def playerDyingAttack(self, player: Player, piece: CommandPiece):
+        self.showDyingPiece(player, piece)
+        player.discardPiece(piece)
+        newAttack = AttackData(player, player, [piece])
+        piece.illusionItem = None
+        newAttack.decidedValue = piece.item.subValue
+        self.queueAttack(newAttack, True)
 
     def playerBuyResponse(self, player: Player, response: bool):
         assert self.getPendingDecision() == ("BUY", player), "No Buy response is pending for this player"
@@ -577,14 +578,17 @@ class TurnHandler:
                     atkData.defender.addHarm(item.attackExtra)
 
         if hasDamaged:
+            atkData.defender.takeDamage(atkData.damage)
+            if "ABSORB_HP" in atkData.extra:
+                atkData.attacker.increaseHP(atkData.damage)
+            if "DAMAGE_TO_SELF" in atkData.extra:
+                atkData.attacker.takeDamage(atkData.damage)
             if atkData.attribute == "DARK":
-                atkData.defender.takeDamage(999)
-            else:
-                if "ABSORB_HP" in atkData.extra:
-                    atkData.attacker.increaseHP(atkData.damage)
-                if "DAMAGE_TO_SELF" in atkData.extra:
-                    atkData.attacker.takeDamage(atkData.damage)
-                atkData.defender.takeDamage(atkData.damage)
+                atkData.defender.hp = 0
+                atkData.defender.assistant = None
+
+        if atkData.attacker is not atkData.defender and atkData.attacker.hp == 0 and not atkData.attacker.dead:
+            self.dyingAttacker = atkData.attacker
 
         return chain
 

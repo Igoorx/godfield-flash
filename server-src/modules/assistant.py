@@ -72,14 +72,16 @@ class Assistant:
         return itemList
 
     def buildMoonAttack(self) -> list[Item]:
-        secondItem = None
-        while secondItem is None or secondItem.type != "MAGIC" or secondItem.defenseExtra in ["FLICK_MAGIC", "BLOCK_WEAPON"]:
-            secondItem = self.server.itemManager.getProbRandomItem()
-        if secondItem.attackExtra not in ["WIDE_ATK", "DOUBLE_ATK"]:
-            return [secondItem]
-        itemList = [self.server.itemManager.getProbRandomAssistantItem(self.type)] # ATK
-        itemList.append(secondItem)
-        return itemList
+        spells = [
+            item for item in self.server.itemManager.itemsByType["MAGIC"]
+            if item.weight > 0 and item.defenseExtra not in ("FLICK_MAGIC", "BLOCK_WEAPON")
+        ]
+        if not spells:
+            raise ValueError("No eligible Moon spells in item data")
+        spell = random.choices(spells, weights=[item.weight for item in spells])[0]
+        if spell.attackExtra in ("WIDE_ATK", "DOUBLE_ATK"):
+            return [self.server.itemManager.getProbRandomAssistantItem(self.type), spell]
+        return [spell]
 
     def decideAttackTarget(self, itemList: list[Item]) -> Player:
         if (itemList[0].attackKind == "ATK" and itemList[0].hitRate == 0) or \

@@ -30,7 +30,6 @@ class Player:
     mp: int
     yen: int
     disease: str
-    worseChance: int
     harms: list[str]
     deal: int
     magics: list[int]
@@ -74,7 +73,6 @@ class Player:
         self.yen = 20
 
         self.disease = str()
-        self.worseChance = int()
         self.harms = list()
 
         self.deal = 10
@@ -124,7 +122,7 @@ class Player:
         self.yen = 0
         if self.mp >= 0:
             return
-        self.hp = max(0, self.hp - self.mp * -1)
+        self.takeDamage(-self.mp)
         self.mp = 0
 
     def hasLowerDisease(self) -> bool:
@@ -159,7 +157,6 @@ class Player:
 
         if self.disease == "HEAVEN" and harm in Item.ALL_DISEASES:
             self.takeDamage(999)
-            self.worseChance = 0
             print(f"\"{self.name}\": FALL FROM THE HEAVEN!")
             return
 
@@ -169,7 +166,6 @@ class Player:
                 self.disease = harm if idx < Item.ALL_DISEASES.index(harm) else Item.ALL_DISEASES[idx + 1]
             else:
                 self.disease = harm
-            self.worseChance = 0
             print(f"\"{self.name}\" got disease: {self.disease}")
         elif harm not in self.harms:
             self.harms.append(harm)
@@ -203,14 +199,12 @@ class Player:
             if "FOG" in self.harms:
                 self.pendingUnfog = True
             self.disease = ""
-            self.worseChance = 0
             self.harms = []
             return
 
         print(f"\"{self.name}\": Remove lower harms")
         if self.disease in ["COLD", "FEVER"]:
             self.disease = ""
-            self.worseChance = 0
         if "FOG" in self.harms:
             self.harms.remove("FOG")
             self.pendingUnfog = True

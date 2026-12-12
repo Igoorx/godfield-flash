@@ -115,24 +115,40 @@ class Session:
         if handler is not None:
             handler(self, xmldict)
 
+    def _rejectPassword(self):
+        error = XMLBuilder("ERROR")
+        error.message("passwordIncorrect")
+        self.sendXml(error)
+
     @request("ENTER")
     def enterHandler(self, xmldict):
         assert self.room is None
         assert self.serverMode != "TRAINING"
 
-        # TODO: Password
+        password = xmldict.get("password", "")
         roomName = xmldict.get("name")
         roomId = xmldict.get("id")
         room = None
 
         if roomName is not None:
-            room = self.server.createRoom(roomName, serverMode=self.serverMode)
+            requiresPassword = self.serverMode == "FREE_FIGHT_PRIVATE"
+            if not isinstance(password, str) or len(password) > 16 or (requiresPassword and not password):
+                return self._rejectPassword()
+            try:
+                limit = int(xmldict.get("playersLimit", 2))
+            except (TypeError, ValueError):
+                return
+            if not 2 <= limit <= 9:
+                return
+            room = self.server.createRoom(roomName, password=password, serverMode=self.serverMode)
             room.language = self.language
-            room.playersLimit = int(xmldict.get("playersLimit", 2))
+            room.playersLimit = limit
             room.fast = "isFast" in xmldict
             room.time = 1475196662616
         elif roomId is not None:
             room = self.server.getRoom(int(roomId))
+            if room is not None and room.password and password != room.password:
+                return self._rejectPassword()
 
         if room is not None:
             self.room = room

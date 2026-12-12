@@ -692,8 +692,7 @@ class AIProcessor:
             # TODO: Consider redirects against harmful non-damaging miracles.
             return ret
 
-        # Redirect counter-attacks, but don't spend shields or counter-rings on them.
-        canUseOrdinary = atkData.isResolvedAsAtk() and atkData.pieceList[0].item.defenseKind != "COUNTER"
+        canUseOrdinary = atkData.isResolvedAsAtk()
         redirectType = atkData.getRedirectCategory(attr)
         protectors = self.getDefensePieces(attr, redirectType) if canUseOrdinary and attr is not None else []
         redirects = self.getRedirectPieces(redirectType)

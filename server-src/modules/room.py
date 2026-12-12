@@ -204,6 +204,8 @@ class Room:
         if roomCreate:
             bRoom = builder.room
             bRoom.name(self.name)
+            if self.password:
+                bRoom.hasPassword
             bRoom.id(str(self.id))
             bRoom.language(self.language)
             bRoom.playersLimit(str(self.playersLimit))
@@ -241,6 +243,8 @@ class Room:
             return
 
         player = self.getPlayer(session.userName)
+        if player is None and sum(p.session is not None for p in self.players) >= self.playersLimit:
+            return
 
         if len(self.players) == 0:
             self.teamPlay = team != "SINGLE"
@@ -391,21 +395,32 @@ class Room:
         return next
 
     def handlePlayersDeath(self):
+        fallen = []
+        # Resolve simultaneous deaths and revivals before selecting bow targets.
         for player in self.players:
-            if player.hp > 0 or player.dead:
+            if player.dead or player.hp > 0:
                 continue
+            revive = player.getOwnedPieceById(244)
+            fallen.append((player, revive))
+            if revive is None:
+                player.dead = True
+            else:
+                player.discardPiece(revive)
+                player.increaseHP(revive.item.value)
 
-            if (piece := player.getOwnedPieceById(244)) is not None:  # REVIVE
-                self.turn.playerDyingAttack(player, piece)
+        # The client can switch from defender to attacker only once.
+        if self.turn.dyingAttacker is not None:
+            fallen.sort(key=lambda entry: entry[0] is self.turn.dyingAttacker)
+
+        for player, revive in fallen:
+            if revive is not None:
+                self.turn.showDyingPiece(player, revive)
                 continue
-
-            player.dead = True
-
             builder = XMLBuilder("DIE")
             builder.player.name(player.name)
             self.broadXml(builder)
 
-            if self.getAliveCount() >= 2 and (piece := player.getOwnedPieceById(117)) is not None:  # DYING_ATTACK
+            if (piece := player.getOwnedPieceById(117)) is not None and self.areEnemiesAlive(player):
                 self.turn.playerDyingAttack(player, piece)
             else:
                 # TODO: Check if it makes sense to unillusion/unfog even if we will be doing a dying attack.
@@ -424,6 +439,8 @@ class Room:
                 # Reuse builder to broadcast to lobby
                 builder.roomID(str(self.id))
                 self.server.lobbyBroadXml(builder)
+
+        self.turn.dyingAttacker = None
 
     def handlePlayersUnillusion(self):
         for player in self.players:
@@ -464,12 +481,9 @@ class Room:
         if not self.handledDiseaseThisTurn:
             self.handledDiseaseThisTurn = True
             if not self.turn.attacker.dead and self.turn.attacker.disease:
-                gotWorse = False
-                if random.randrange(100) < self.turn.attacker.worseChance:
-                    gotWorse = True
+                gotWorse = random.randrange(100) < 5  # https://w.atwiki.jp/piong/pages/23.html
+                if gotWorse:
                     self.turn.attacker.addHarm(self.turn.attacker.disease)
-                else:
-                    self.turn.attacker.worseChance += 1
 
                 if (gotWorse and self.turn.attacker.hp == 0) or self.turn.attacker.diseaseEffect():
                     builder = XMLBuilder("DISEASE")
@@ -485,7 +499,7 @@ class Room:
             for player in self.players:
                 if player.dead or player.assistant is None or not player.isEnemy(self.turn.attacker):
                     continue
-                if random.randrange(100) < 30:
+                if random.randrange(100) < 25:  # https://w.atwiki.jp/piong/pages/27.html
                     player.assistant.onAttackOpportunity()
 
             return self.turn.attackQueue.empty()
