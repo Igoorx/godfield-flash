@@ -37,7 +37,7 @@ class User(protocol.Protocol):
 
         if data == "<policy-file-request/>\0":
             self.sendPayload(b"<cross-domain-policy><allow-access-from domain=\"*\" to-ports=\"*\" /></cross-domain-policy>\0")
-            self.transport.loseConnection()
+            self.disconnect()
             return
 
         self.recvd += data
@@ -76,13 +76,13 @@ class User(protocol.Protocol):
 
         elif request == "LOGIN":
             if self.session is not None:
-                self.transport.loseConnection()
+                self.disconnect()
                 return
 
             name = xmldict["name"]
 
             if self.server.getUser(name):
-                self.transport.loseConnection()
+                self.disconnect()
                 return
 
             serverMode = self.server.getServerType(self.transport.getHost())
@@ -92,10 +92,13 @@ class User(protocol.Protocol):
 
         else:
             if self.session is None:
-                self.transport.loseConnection()
+                self.disconnect()
                 return
             
             self.session.onRequest(request, xmldict)
+
+    def disconnect(self):
+        self.transport.loseConnection()
 
 class WebSocketUser(websocket.WebSocketServerProtocol, User):
     def __init__(self):
@@ -116,3 +119,6 @@ class WebSocketUser(websocket.WebSocketServerProtocol, User):
         if self.state != websocket.protocol.WebSocketProtocol.STATE_OPEN:
             return
         self.sendMessage(payload, True)
+
+    def disconnect(self):
+        self.sendClose()
