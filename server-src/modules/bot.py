@@ -620,7 +620,7 @@ class AIProcessor:
                     # Discard two items so we can receive new items in the next turn.
                     print("Bot is full of items! 2 items will be discarded.")
                     possibleDiscard = [attack[1] for attack in attackList]
-                    return self.player, [CommandPiece(self.server.itemManager.getItem(1))] + random.sample(possibleDiscard, k = min(2, len(possibleDiscard)))  # type: ignore
+                    return self.player, [CommandPiece(self.server.itemManager.getItem(Item.DISCARD_ID))] + random.sample(possibleDiscard, k = min(2, len(possibleDiscard)))  # type: ignore
             else:
                 attack = random.choice(attackList)
                 assert attack[1], f"{score}, {repr(attack)}"
@@ -630,7 +630,7 @@ class AIProcessor:
         print(f"Bot \"{self.player.name}\" couldn't do anything with it's current items.")
         print(self.player.pieces)
 
-        return self.player, [CommandPiece(self.server.itemManager.getItem(0))]
+        return self.player, [CommandPiece(self.server.itemManager.getItem(Item.DO_NOTHING_ID))]
 
     def buildExchange(self) -> dict[str, int]:
         decidedExchange = {
@@ -699,7 +699,7 @@ class AIProcessor:
         lastResortRedirect: Optional[CommandPiece] = None
 
         # TODO: Evaluate REMOVE_ATTRIBUTE even when a compatible shield won't prevent lethal damage.
-        if "GLORY" not in self.player.harms and atkData.isResolvedAsAtk() and attr and (removeAttributePiece := self.player.getOwnedPieceById(195)) is not None and not protectors and not redirects:
+        if "GLORY" not in self.player.harms and atkData.isResolvedAsAtk() and attr and (removeAttributePiece := self.player.getOwnedPieceById(Item.REMOVE_ATTRIBUTE_ID)) is not None and not protectors and not redirects:
             neutralRedirectType = atkData.getRedirectCategory("")
             neutralProtectors = self.getDefensePieces("", neutralRedirectType) if canUseOrdinary else []
             neutralRedirects = self.getRedirectPieces(neutralRedirectType)
@@ -751,10 +751,10 @@ class AIProcessor:
                 else:
                     ringConditions = {
                         # ItemID: Min Value or Condition
-                        187: (4,  lambda piece, ringValue: self.canBeInstantlyKilledBy(attacker, piece, ringValue)), # FIRE ATK
-                        190: (8,  lambda piece, ringValue: self.canBeInstantlyKilledBy(attacker, piece, ringValue)), # SOIL ATK (x2)
-                        193: (10, lambda _, ringValue:     self.getMaxMPForMagic(self.player) <= ringValue), # INCREASE_MP (x2)
-                        194: (5, lambda _, ringValue:     attacker.hp + attacker.mp + attacker.yen <= ringValue) # ABSORB_YEN
+                        Item.FIRE_COUNTER_ID: (4, lambda piece, ringValue: self.canBeInstantlyKilledBy(attacker, piece, ringValue)),
+                        Item.SOIL_COUNTER_ID: (8, lambda piece, ringValue: self.canBeInstantlyKilledBy(attacker, piece, ringValue)),
+                        Item.INCREASE_MP_COUNTER_ID: (10, lambda _, ringValue: self.getMaxMPForMagic(self.player) <= ringValue),
+                        Item.ABSORB_YEN_COUNTER_ID: (5, lambda _, ringValue: attacker.hp + attacker.mp + attacker.yen <= ringValue)
                     }
 
                     for piece in rings:
@@ -764,7 +764,7 @@ class AIProcessor:
                                 defPiece.append(piece)
                         else:
                             minValue, condition = ringConditions[item.id]
-                            ringValue = damage if item.id not in [190, 193] else damage * 2
+                            ringValue = damage if item.id not in [Item.SOIL_COUNTER_ID, Item.INCREASE_MP_COUNTER_ID] else damage * 2
                             if ringValue >= minValue or condition(piece, ringValue):
                                 defPiece.append(piece)
 
@@ -774,10 +774,10 @@ class AIProcessor:
 
         ret += defPiece
 
-        if len(ret) == 1 and attr != "DARK" and ret[0].item.id == 195:
+        if len(ret) == 1 and attr != "DARK" and ret[0].item.id == Item.REMOVE_ATTRIBUTE_ID:
             ret = []
         elif len(ret) > 1 and "GLORY" in self.player.harms:
-            ret = ([] if attr != "DARK" else ret[:1]) if ret[0].item.id == 195 else ret[-1:]
+            ret = ([] if attr != "DARK" else ret[:1]) if ret[0].item.id == Item.REMOVE_ATTRIBUTE_ID else ret[-1:]
 
         return ret
 

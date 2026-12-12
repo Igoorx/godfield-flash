@@ -8,6 +8,18 @@ __all__ = ("Item", "ItemManager",)
 
 @dataclass(frozen=True)
 class Item:
+    DO_NOTHING_ID = 0
+    DISCARD_ID = 1
+    EXCHANGE_ID = 2
+    DYING_ATTACK_ID = 117
+    FIRE_COUNTER_ID = 187
+    SOIL_COUNTER_ID = 190
+    INCREASE_MP_COUNTER_ID = 193
+    ABSORB_YEN_COUNTER_ID = 194
+    REMOVE_ATTRIBUTE_ID = 195
+    REVIVE_ID = 244
+    MORTAR_ID = 245
+
     id: int
     assistantType: str
     type: str

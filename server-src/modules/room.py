@@ -6,6 +6,7 @@ if TYPE_CHECKING:
     from modules.session import Session
 from helpers.xmlbuilder import XMLBuilder
 from modules.player import Player
+from modules.item import Item
 from modules.turn import TurnHandler
 
 import random
@@ -400,7 +401,7 @@ class Room:
         for player in self.players:
             if player.dead or player.hp > 0:
                 continue
-            revive = player.getOwnedPieceById(244)
+            revive = player.getOwnedPieceById(Item.REVIVE_ID)
             fallen.append((player, revive))
             if revive is None:
                 player.dead = True
@@ -420,7 +421,7 @@ class Room:
             builder.player.name(player.name)
             self.broadXml(builder)
 
-            if (piece := player.getOwnedPieceById(117)) is not None and self.areEnemiesAlive(player):
+            if (piece := player.getOwnedPieceById(Item.DYING_ATTACK_ID)) is not None and self.areEnemiesAlive(player):
                 self.turn.playerDyingAttack(player, piece)
             else:
                 # TODO: Check if it makes sense to unillusion/unfog even if we will be doing a dying attack.

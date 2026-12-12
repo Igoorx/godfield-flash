@@ -5,6 +5,7 @@ if TYPE_CHECKING:
     from modules.user import User
     from modules.room import Room
 from modules.player import Player
+from modules.item import Item
 from modules.commandPiece import CommandPiece
 from helpers.xmlbuilder import XMLBuilder
 
@@ -271,7 +272,7 @@ class Session:
                 if player.session is None:
                     player.pieces = []
                     for _ in range(16):
-                        player.pieces.append(CommandPiece(self.server.itemManager.getItem(2)))
+                        player.pieces.append(CommandPiece(self.server.itemManager.getItem(Item.EXCHANGE_ID)))
 
     @request("ENTER_GAME")
     def enterGameHandler(self, xmldict):

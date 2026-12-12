@@ -351,7 +351,7 @@ class TurnHandler:
         pestle = atkData.pieceList[0].item.attackExtra == "PESTLE"
         if pestle and not massiveAttack:
             for player in self.room.players:
-                if not player.dead and player.getOwnedPieceById(245) is not None:
+                if not player.dead and player.getOwnedPieceById(Item.MORTAR_ID) is not None:
                     atkData.defender = player
                     break
             else:
@@ -409,7 +409,7 @@ class TurnHandler:
         missed = False if "DARK_CLOUD" in atkData.defender.harms else 0 < atkData.chance < random.randrange(1, 100 + 1)
 
         if atkData.pieceList[0].item.attackExtra == "PESTLE":
-            atkData.mortar = atkData.defender.getOwnedPieceById(245)
+            atkData.mortar = atkData.defender.getOwnedPieceById(Item.MORTAR_ID)
             if atkData.mortar is not None:
                 atkData.damage = min(9999, atkData.damage * 10)
 
@@ -623,7 +623,7 @@ class TurnHandler:
 
             if idx - 1 in magicFreeIndices:
                 continue
-            if item.id == 195:  # REMOVE_ATTRIBUTE
+            if item.id == Item.REMOVE_ATTRIBUTE_ID:
                 assert isAttack, "REMOVE_ATTRIBUTE used against non-ATK"
                 assert atkData.attribute is not None, "REMOVE_ATTRIBUTE used against attack with no attribute"
                 atkData.attribute = ""
@@ -713,9 +713,9 @@ class TurnHandler:
                     target = atkData.attacker if item.attackKind != "INCREASE_MP" else atkData.defender
                     newAttack = AttackData(atkData.defender, target, [piece])
                     piece.illusionItem = None
-                    if item.id in [187, 194]: # FIRE ATK, ABSORB_YEN
+                    if item.id in [Item.FIRE_COUNTER_ID, Item.ABSORB_YEN_COUNTER_ID]:
                         newAttack.decidedValue = atkData.damage
-                    elif item.id in [190, 193]: # SOIL ATK (x2), INCREASE_MP (x2)
+                    elif item.id in [Item.SOIL_COUNTER_ID, Item.INCREASE_MP_COUNTER_ID]:
                         newAttack.decidedValue = atkData.damage * 2
                     newAttack.isCounter = True
                     self.queueAttack(newAttack, True)
